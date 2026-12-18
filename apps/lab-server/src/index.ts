@@ -1,26 +1,31 @@
+import { createLabHttpServer, getServerAddress } from "./api/server.js";
 import { createPrismaClient } from "./db/prisma.js";
 
 async function main(): Promise<void> {
   const prisma = createPrismaClient();
-  try {
-    await prisma.$queryRaw`SELECT 1`;
-    const [colonies, snapshots, events, policies] = await Promise.all([
-      prisma.colony.count(),
-      prisma.colonySnapshot.count(),
-      prisma.telemetryEvent.count(),
-      prisma.policyVersion.count(),
-    ]);
+  await prisma.$queryRaw`SELECT 1`;
 
+  const server = createLabHttpServer(prisma);
+  const { host, port } = getServerAddress();
+
+  server.listen(port, host, () => {
     console.log(
-      `[SCREEPS_WORLD] Lab server conectado ao PostgreSQL | colonies=${colonies} snapshots=${snapshots} events=${events} policies=${policies}`,
+      `[SCREEPS_WORLD] Centro de Comando ativo em http://${host}:${port} (PostgreSQL conectado)`,
     );
-  } finally {
+  });
+
+  const shutdown = async (): Promise<void> => {
+    server.close();
     await prisma.$disconnect();
-  }
+    process.exit(0);
+  };
+
+  process.on("SIGINT", () => void shutdown());
+  process.on("SIGTERM", () => void shutdown());
 }
 
 main().catch((error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
-  console.error(`[SCREEPS_WORLD] Falha ao conectar ao PostgreSQL: ${message}`);
+  console.error(`[SCREEPS_WORLD] Falha ao iniciar servidor local: ${message}`);
   process.exitCode = 1;
 });

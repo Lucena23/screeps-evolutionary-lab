@@ -1,0 +1,222 @@
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import type { PrismaClient } from "../generated/prisma/client.js";
+import { ingestTelemetry } from "../telemetry/ingest-service.js";
+import { PrivateDbJsonAdapter } from "../telemetry/private-db-adapter.js";
+
+const DEFAULT_HOST = "127.0.0.1";
+const DEFAULT_PORT = 4310;
+const DEFAULT_PRIVATE_DB_PATH =
+  "F:\\SteamLibrary\\steamapps\\common\\Screeps\\server\\db.json";
+const DEFAULT_USERNAME = "AksurimLab";
+
+const MIME_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+};
+
+function sendJson(
+  res: http.ServerResponse,
+  statusCode: number,
+  body: unknown,
+): void {
+  const payload = JSON.stringify(body);
+  res.writeHead(statusCode, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+  });
+  res.end(payload);
+}
+
+function resolvePublicDir(): string {
+  // Em dist/api/server.js -> volta duas pastas até apps/lab-server/public
+  return path.resolve(import.meta.dirname, "..", "..", "public");
+}
+
+function serveStaticFile(
+  reqPath: string,
+  res: http.ServerResponse,
+): boolean {
+  const publicDir = resolvePublicDir();
+  const normalized = reqPath === "/" ? "/index.html" : reqPath;
+  const candidate = path.resolve(publicDir, `.${normalized}`);
+
+  // Proteção estrita contra path traversal
+  if (!candidate.startsWith(publicDir + path.sep) && candidate !== publicDir) {
+    res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("Acesso negado.");
+    return true;
+  }
+
+  if (!fs.existsSync(candidate) || fs.statSync(candidate).isDirectory()) {
+    return false;
+  }
+
+  const ext = path.extname(candidate).toLowerCase();
+  const contentType = MIME_TYPES[ext] ?? "application/octet-stream";
+  const content = fs.readFileSync(candidate);
+
+  res.writeHead(200, {
+    "Content-Type": contentType,
+    "Cache-Control": "no-store",
+  });
+  res.end(content);
+  return true;
+}
+
+async function buildOverview(prisma: PrismaClient) {
+  const [
+    colonies,
+    policies,
+    syncSessions,
+    events,
+    analyses,
+    counts,
+  ] = await Promise.all([
+    prisma.colony.findMany({
+      orderBy: { updatedAt: "desc" },
+    }),
+    prisma.policyVersion.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    }),
+    prisma.syncSession.findMany({
+      orderBy: { startedAt: "desc" },
+      take: 12,
+    }),
+    prisma.telemetryEvent.findMany({
+      orderBy: [{ tick: "desc" }, { seq: "desc" }],
+      take: 50,
+    }),
+    prisma.aiAnalysis.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 10,
+    }),
+    Promise.all([
+      prisma.colony.count(),
+      prisma.colonySnapshot.count(),
+      prisma.telemetryEvent.count(),
+      prisma.policyVersion.count(),
+      prisma.decision.count(),
+      prisma.strategyEstimate.count(),
+      prisma.aiAnalysis.count(),
+    ]),
+  ]);
+
+  const activeColony = colonies[0] ?? null;
+
+  const snapshotsDesc = activeColony
+    ? await prisma.colonySnapshot.findMany({
+        where: { colonyId: activeColony.id },
+        orderBy: { tick: "desc" },
+        take: 60,
+      })
+    : [];
+
+  const snapshots = [...snapshotsDesc].reverse();
+  const latestSnapshot = snapshotsDesc[0] ?? null;
+
+  return {
+    serverTime: new Date().toISOString(),
+    environment: activeColony?.environment ?? "PRIVATE",
+    activeColony,
+    latestSnapshot,
+    snapshots,
+    syncSessions,
+    events,
+    policies,
+    analyses,
+    totals: {
+      colonies: counts[0],
+      snapshots: counts[1],
+      events: counts[2],
+      policies: counts[3],
+      decisions: counts[4],
+      strategyEstimates: counts[5],
+      aiAnalyses: counts[6],
+    },
+    deepseekConfigured: Boolean(process.env.DEEPSEEK_API_KEY?.trim()),
+    deepseekEnabled: process.env.DEEPSEEK_ENABLED === "true",
+  };
+}
+
+export function createLabHttpServer(prisma: PrismaClient): http.Server {
+  const dbJsonPath =
+    process.env.SCREEPS_PRIVATE_DB_PATH?.trim() || DEFAULT_PRIVATE_DB_PATH;
+  const username =
+    process.env.SCREEPS_PRIVATE_USERNAME?.trim() || DEFAULT_USERNAME;
+
+  const adapter = new PrivateDbJsonAdapter({
+    dbJsonPath,
+    username,
+    shard: "private-local",
+  });
+
+  return http.createServer(async (req, res) => {
+    const method = req.method ?? "GET";
+    const parsedUrl = new URL(req.url ?? "/", `http://${DEFAULT_HOST}`);
+    const pathname = parsedUrl.pathname;
+
+    try {
+      if (method === "GET" && pathname === "/api/health") {
+        await prisma.$queryRaw`SELECT 1`;
+        sendJson(res, 200, {
+          ok: true,
+          database: "connected",
+          adapter: adapter.name,
+          timestamp: new Date().toISOString(),
+        });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/overview") {
+        const overview = await buildOverview(prisma);
+        sendJson(res, 200, overview);
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/sync") {
+        const telemetry = await adapter.readTelemetry();
+        const summary = await ingestTelemetry(prisma, telemetry);
+        const overview = await buildOverview(prisma);
+        sendJson(res, 200, {
+          ok: true,
+          summary,
+          overview,
+        });
+        return;
+      }
+
+      if (method === "GET" && !pathname.startsWith("/api/")) {
+        if (serveStaticFile(pathname, res)) {
+          return;
+        }
+      }
+
+      sendJson(res, 404, {
+        ok: false,
+        error: `Rota não encontrada: ${method} ${pathname}`,
+      });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      sendJson(res, 500, {
+        ok: false,
+        error: message,
+      });
+    }
+  });
+}
+
+export function getServerAddress(): { host: string; port: number } {
+  const rawPort = Number(process.env.LAB_SERVER_PORT);
+  const port =
+    Number.isInteger(rawPort) && rawPort > 0 && rawPort < 65536
+      ? rawPort
+      : DEFAULT_PORT;
+  return { host: DEFAULT_HOST, port };
+}

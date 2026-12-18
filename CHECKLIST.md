@@ -19,7 +19,7 @@
 - [x] **F2.1** **Estudo aprofundado de boas práticas e condutas Screeps** consolidado em `docs/research/ESTUDO_CONDUTAS_SCREEPS_V1.md` (constantes físicas, papéis RCL 1–4, restrições duras de sobrevivência, CPU/memória e tabela de parâmetros evoluíveis `PolicyVersion`).
 - [x] **F2.2** Implementar colônia viva `B0` (baseline de sobrevivência + condutas iniciais) rodando no servidor privado (`W5N8`, `H:4 U:1`, `~1.3–1.88 CPU` observados nos ticks 2525–2650) e gravando telemetria compacta em `RawMemory.segments[0..1]`.
 - [x] **F2.3** Implementar coletor read-only em `apps/lab-server` (`PrivateDbJsonAdapter`, `ingest-service.ts`, `retention-service.ts` e CLI `npm run sync`), validado com ingestão real da colônia `W5N8` (tick `2807`, 6 eventos ingeridos, 0 lacunas, deduplicação idempotente confirmada na 2ª execução).
-- [ ] **F2.4** API local (Fastify) + painel web mínimo mostrando estado atual, resumo do período offline, eventos e métricas.
+- [x] **F2.4** API local (`apps/lab-server/src/api/server.ts`) + Centro de Comando visual (`apps/lab-server/public/`) em `http://127.0.0.1:4310` com 4 abas (Cockpit, Histórico Offline, Cérebro Evolutivo, Consultor DeepSeek), gráficos SVG reais de Energia/CPU e botão funcional `Sincronizar Agora` (`POST /api/sync` validado até o tick `8007`, 24 eventos persistidos, 0 lacunas).
 
 ## Fase 3 — Inteligência Adaptativa, Evolutiva e Módulo DeepSeek Interno
 - [ ] **F3.1** Motor `B1` (Utility AI coordenada com árbitro de recursos e registro de decisões/alternativas).

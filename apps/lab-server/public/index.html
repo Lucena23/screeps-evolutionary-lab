@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SCREEPS WORLD — Centro de Comando Evolutivo</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">SW</div>
+        <div>
+          <div class="brand-title">SCREEPS WORLD</div>
+          <div class="brand-sub">Aksurim Evolutionary Lab</div>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item active" data-tab="cockpit">Cockpit da Colônia</button>
+        <button class="nav-item" data-tab="offline">Histórico Offline</button>
+        <button class="nav-item" data-tab="evolution">Cérebro Evolutivo</button>
+        <button class="nav-item" data-tab="deepseek">Consultor DeepSeek</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="infra-pill">
+          <span class="dot dot-ok" id="db-dot"></span>
+          <span id="db-status">PostgreSQL conectado</span>
+        </div>
+        <div class="meta-line">Loopback: <code>127.0.0.1:4310</code></div>
+        <div class="meta-line" id="totals-mini">Carregando contagens...</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <span class="env-badge" id="env-badge">LABORATÓRIO PRIVADO</span>
+          <div>
+            <h1 id="colony-heading">Colônia AksurimLab</h1>
+            <p class="subtitle" id="last-sync-info">Aguardando leitura do PostgreSQL...</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <label class="toggle-auto">
+            <input type="checkbox" id="auto-sync-toggle" />
+            <span>Auto-sync (15s)</span>
+          </label>
+          <button class="btn-primary" id="btn-sync">Sincronizar Agora</button>
+        </div>
+      </header>
+
+      <div id="banner" class="banner hidden"></div>
+
+      <!-- ABA 1: COCKPIT -->
+      <section class="tab-panel active" id="tab-cockpit">
+        <div class="kpi-grid">
+          <div class="card kpi-card">
+            <div class="kpi-label">Tick / RCL</div>
+            <div class="kpi-value" id="kpi-tick">--</div>
+            <div class="kpi-sub" id="kpi-rcl">RCL -- · Progresso --</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">Energia da Sala</div>
+            <div class="kpi-value" id="kpi-energy">--</div>
+            <div class="progress-track"><div class="progress-fill" id="energy-bar"></div></div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">População Viva</div>
+            <div class="kpi-value" id="kpi-creeps">--</div>
+            <div class="kpi-sub" id="kpi-policy">Política ativa: --</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">CPU & Bucket</div>
+            <div class="kpi-value" id="kpi-cpu">--</div>
+            <div class="kpi-sub" id="kpi-bucket">Bucket: --</div>
+          </div>
+        </div>
+
+        <div class="charts-grid">
+          <div class="card">
+            <div class="card-header">
+              <h2>Curva de Energia (Snapshots Reais)</h2>
+              <span class="card-tag" id="snapshots-count">0 pontos</span>
+            </div>
+            <div class="chart-box" id="chart-energy"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Consumo de CPU por Tick</h2>
+              <span class="card-tag">Game.cpu.getUsed()</span>
+            </div>
+            <div class="chart-box" id="chart-cpu"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Últimos Eventos da Colônia</h2>
+            <span class="card-tag" id="events-count">0 eventos</span>
+          </div>
+          <div class="events-list" id="cockpit-events"></div>
+        </div>
+      </section>
+
+      <!-- ABA 2: HISTÓRICO OFFLINE -->
+      <section class="tab-panel" id="tab-offline">
+        <div class="card">
+          <div class="card-header">
+            <h2>Sessões de Sincronização Offline</h2>
+            <span class="card-tag">Tabela SyncSession</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Início</th>
+                  <th>Status</th>
+                  <th>Último Tick</th>
+                  <th>Último Seq</th>
+                  <th>Eventos Novos</th>
+                  <th>Lacunas</th>
+                </tr>
+              </thead>
+              <tbody id="sync-sessions-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Feed Completo de Telemetria</h2>
+            <span class="card-tag">Deduplicado por (colonyId, streamEpoch, seq)</span>
+          </div>
+          <div class="events-list" id="offline-events"></div>
+        </div>
+      </section>
+
+      <!-- ABA 3: CÉREBRO EVOLUTIVO -->
+      <section class="tab-panel" id="tab-evolution">
+        <div class="card">
+          <div class="card-header">
+            <h2>Políticas Versionadas (PolicyVersion)</h2>
+            <span class="card-tag">Base B0 → B1 → L1 → Evolutivo</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Nome</th>
+                  <th>Versão</th>
+                  <th>Tipo</th>
+                  <th>Status</th>
+                  <th>Ativada em</th>
+                  <th>Notas</th>
+                </tr>
+              </thead>
+              <tbody id="policies-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Estado do Motor de Aprendizado (Fase 3)</h2>
+            <span class="card-tag">Decision · Experience · StrategyEstimate</span>
+          </div>
+          <div class="empty-state" id="learning-state">
+            O motor <code>B0</code> está coletando a linha de base real da colônia. Na <strong>Fase 3</strong>, as decisões pontuadas (<code>B1</code>) e as estimativas de recompensa atrasada (<code>L1</code>) aparecerão aqui automaticamente com comparativos entre gerações.
+          </div>
+        </div>
+      </section>
+
+      <!-- ABA 4: CONSULTOR DEEPSEEK -->
+      <section class="tab-panel" id="tab-deepseek">
+        <div class="card">
+          <div class="card-header">
+            <h2>Módulo Analítico DeepSeek (Interno ao Backend)</h2>
+            <span class="card-tag" id="deepseek-badge">Desligado (Fase 3.3)</span>
+          </div>
+          <p class="body-text">
+            O DeepSeek atua exclusivamente dentro do <code>apps/lab-server</code> lendo resumos agregados do PostgreSQL após períodos offline. Ele gera diagnósticos explicáveis e propostas de ajuste nos parâmetros da <code>PolicyVersion</code> — sempre validados por schema antes de qualquer teste no laboratório.
+          </p>
+          <div id="analyses-list" class="empty-state">
+            Nenhuma análise registrada ainda na tabela <code>AiAnalysis</code>. O módulo será ativado na etapa <strong>F3.3</strong> (primeiro em modo mock, depois com sua chave no <code>.env</code> local).
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>
