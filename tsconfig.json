@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "target": "ES2016",
+    "module": "Node16",
+    "moduleResolution": "Node16",
+    "rootDir": "./src",
+    "outDir": "./dist",
+    "strict": true,
+    "types": ["screeps"],
+    "lib": ["ES2016"],
+    "noEmitOnError": true
+  },
+  "include": ["src"]
+}

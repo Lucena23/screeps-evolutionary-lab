@@ -1,0 +1,228 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum EnvironmentKind {
+  PRIVATE
+  PTR
+  MMO
+}
+
+enum SyncStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum PolicyKind {
+  B0_BASELINE
+  B1_UTILITY
+  L1_ADAPTIVE
+  EVOLUTIONARY
+}
+
+enum PolicyStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+  ROLLED_BACK
+}
+
+enum ExperienceStatus {
+  PENDING
+  EVALUATED
+  INCONCLUSIVE
+}
+
+enum AiAnalysisStatus {
+  MOCK
+  COMPLETED
+  FAILED
+  REJECTED
+}
+
+model Colony {
+  id          String          @id @default(cuid())
+  environment EnvironmentKind @default(PRIVATE)
+  shard       String
+  room        String
+  name        String
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  syncSessions    SyncSession[]
+  snapshots       ColonySnapshot[]
+  telemetryEvents TelemetryEvent[]
+  decisions       Decision[]
+  aiAnalyses      AiAnalysis[]
+
+  @@unique([environment, shard, room])
+}
+
+model SyncSession {
+  id             String     @id @default(cuid())
+  colonyId       String
+  streamEpoch    Int        @default(1)
+  startedAt      DateTime   @default(now())
+  finishedAt     DateTime?
+  lastSeqSynced  Int?
+  lastTickSynced Int?
+  eventsIngested Int        @default(0)
+  gapsDetected   Int        @default(0)
+  status         SyncStatus @default(RUNNING)
+  errorMessage   String?
+
+  colony          Colony           @relation(fields: [colonyId], references: [id], onDelete: Cascade)
+  snapshots       ColonySnapshot[]
+  telemetryEvents TelemetryEvent[]
+  aiAnalyses      AiAnalysis[]
+
+  @@index([colonyId, startedAt])
+}
+
+model ColonySnapshot {
+  id                 String   @id @default(cuid())
+  colonyId           String
+  syncSessionId      String?
+  tick               Int
+  rcl                Int
+  energyAvailable    Int
+  energyCapacity     Int
+  controllerProgress Int      @default(0)
+  creepCount         Int      @default(0)
+  cpuUsed            Float?
+  cpuLimit           Float?
+  bucket             Int?
+  memoryBytes        Int?
+  observedAt         DateTime @default(now())
+  capturedAt         DateTime @default(now())
+
+  colony      Colony       @relation(fields: [colonyId], references: [id], onDelete: Cascade)
+  syncSession SyncSession? @relation(fields: [syncSessionId], references: [id], onDelete: SetNull)
+
+  @@unique([colonyId, tick])
+  @@index([colonyId, observedAt])
+}
+
+model TelemetryEvent {
+  id            String   @id @default(cuid())
+  colonyId      String
+  syncSessionId String?
+  schemaVersion Int      @default(1)
+  streamEpoch   Int
+  seq           Int
+  tick          Int
+  kind          String
+  payload       Json
+  receivedAt    DateTime @default(now())
+
+  colony      Colony       @relation(fields: [colonyId], references: [id], onDelete: Cascade)
+  syncSession SyncSession? @relation(fields: [syncSessionId], references: [id], onDelete: SetNull)
+
+  @@unique([colonyId, streamEpoch, seq])
+  @@index([colonyId, tick])
+  @@index([colonyId, kind])
+}
+
+model PolicyVersion {
+  id          String       @id @default(cuid())
+  parentId    String?
+  name        String
+  version     String
+  kind        PolicyKind
+  parameters  Json
+  status      PolicyStatus @default(DRAFT)
+  notes       String?
+  createdAt   DateTime     @default(now())
+  activatedAt DateTime?
+
+  parent            PolicyVersion?     @relation("PolicyLineage", fields: [parentId], references: [id], onDelete: SetNull)
+  children          PolicyVersion[]    @relation("PolicyLineage")
+  decisions         Decision[]
+  strategyEstimates StrategyEstimate[]
+
+  @@unique([name, version])
+  @@index([status, kind])
+}
+
+model Decision {
+  id                 String   @id @default(cuid())
+  colonyId           String
+  policyVersionId    String
+  externalDecisionId String?
+  tick               Int
+  contextKey         String
+  context            Json
+  actionKey          String
+  alternatives       Json?
+  score              Float?
+  reason             String?
+  wasExploratory     Boolean  @default(false)
+  createdAt          DateTime @default(now())
+
+  colony        Colony        @relation(fields: [colonyId], references: [id], onDelete: Cascade)
+  policyVersion PolicyVersion @relation(fields: [policyVersionId], references: [id], onDelete: Restrict)
+  experience    Experience?
+
+  @@index([colonyId, tick])
+  @@index([policyVersionId, contextKey, actionKey])
+}
+
+model Experience {
+  id              String           @id @default(cuid())
+  decisionId      String           @unique
+  expectedOutcome Json?
+  actualOutcome   Json?
+  reward          Float?
+  evaluationTick  Int?
+  status          ExperienceStatus @default(PENDING)
+  notes           String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  decision Decision @relation(fields: [decisionId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+}
+
+model StrategyEstimate {
+  id              String   @id @default(cuid())
+  policyVersionId String
+  contextKey      String
+  actionKey       String
+  samples         Int      @default(0)
+  meanValue       Float    @default(0)
+  variance        Float    @default(0)
+  lastUpdatedTick Int?
+  updatedAt       DateTime @updatedAt
+
+  policyVersion PolicyVersion @relation(fields: [policyVersionId], references: [id], onDelete: Cascade)
+
+  @@unique([policyVersionId, contextKey, actionKey])
+}
+
+model AiAnalysis {
+  id               String           @id @default(cuid())
+  colonyId         String
+  syncSessionId    String?
+  provider         String           @default("deepseek")
+  model            String
+  promptSummary    String
+  inputTokens      Int              @default(0)
+  outputTokens     Int              @default(0)
+  estimatedCostUsd Float            @default(0)
+  status           AiAnalysisStatus @default(MOCK)
+  diagnosis        String
+  proposals        Json?
+  createdAt        DateTime         @default(now())
+
+  colony      Colony       @relation(fields: [colonyId], references: [id], onDelete: Cascade)
+  syncSession SyncSession? @relation(fields: [syncSessionId], references: [id], onDelete: SetNull)
+
+  @@index([colonyId, createdAt])
+}

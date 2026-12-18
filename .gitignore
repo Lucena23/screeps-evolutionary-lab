@@ -1,0 +1,119 @@
+# Node.js / npm / workspaces
+/node_modules/
+**/node_modules/
+/.npm/
+**/.npm/
+.npmrc
+!/.npmrc.example
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Package managers: keep package-lock.json and other lockfiles versioned
+/.pnp
+/.pnp.js
+
+# Build artifacts
+/dist/
+**/dist/
+/out-tsc/
+**/out-tsc/
+/build/
+/apps/*/build/
+/packages/*/build/
+*.tsbuildinfo
+
+# Temporary files and tool caches
+/tmp/
+/.cache/
+**/.cache/
+/.turbo/
+/.vite/
+/.parcel-cache/
+/.eslintcache
+/.stylelintcache
+
+# Generated test and coverage output
+/coverage/
+/apps/*/coverage/
+/packages/*/coverage/
+/test-results/
+/playwright-report/
+
+# Generated logs
+*.log
+/logs/
+/apps/*/logs/
+
+# Individual VS Code state.
+# Shareable project settings in .vscode/ remain versionable.
+.vscode/*.log
+.vscode/*.local.json
+
+# Individual WebStorm/IntelliJ state.
+# Keep shareable codeStyles, inspectionProfiles and runConfigurations versionable.
+.idea/**/workspace.xml
+.idea/**/tasks.xml
+.idea/**/usage.statistics.xml
+.idea/**/shelf/
+.idea/**/httpRequests/
+.idea/**/queries/
+.idea/**/dataSources/
+.idea/**/dataSources.xml
+.idea/**/dataSources.ids
+.idea/**/dataSources.local.xml
+.idea/**/sqlDataSources.xml
+
+# Environment files: keep only secret-free templates
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Local credentials and authenticated configuration
+/.docker/config.json
+!/.docker/config.example.json
+
+# Private keys and certificate containers
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa
+id_ed25519
+id_ecdsa
+
+# Local Docker/PostgreSQL data, backups and dumps
+/.local-data/
+/infra/postgres/data/
+/backups/
+/database-dumps/
+/db-dumps/
+*.dump
+*.dump.gz
+*.backup
+*.sql.gz
+
+# Local Screeps data, telemetry and unsanitized experiment results
+.screeps.json
+.screeps.local.json
+!.screeps.example.json
+/screeps-data/
+/screeps-storage/
+/telemetry/local/
+/telemetry/raw/
+/data/local/
+/data/raw/
+/experiments/local/
+/experiments/results/raw/
+/experiments/results/private/
+
+# Prisma generated output; adjust if the generator uses another path
+/prisma/generated/
+/src/generated/prisma/
+/generated/prisma/
+/apps/lab-server/src/generated/prisma/

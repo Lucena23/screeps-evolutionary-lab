@@ -1,0 +1,29 @@
+name: screeps-world
+
+services:
+  postgres:
+    image: postgres:18.7-trixie
+    restart: "no"
+    environment:
+      POSTGRES_USER: screeps_admin
+      POSTGRES_DB: screeps_world_dev
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    ports:
+      - "127.0.0.1:15432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    secrets:
+      - postgres_password
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "screeps_admin", "-d", "screeps_world_dev"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  postgres_data:
+
+secrets:
+  postgres_password:
+    file: ../.local-data/postgres_password

@@ -1,0 +1,14 @@
+{
+  "name": "SCREEPS_WORLD",
+  "version": "1.0.0",
+  "description": "",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc"
+  },
+  "devDependencies": {
+    "@types/screeps": "3.4.0",
+    "typescript": "6.0.3"
+  },
+  "private": true
+}
