@@ -16,9 +16,9 @@
 - [x] **F1.3** Primeiro commit limpo no Git na branch `feature/fundacao-prisma-v1` (após auditoria de segredos e autorização explícita).
 
 ## Fase 2 — Estudo de Condutas e Vertical Slice (Ponta a Ponta)
-- [ ] **F2.1** **Estudo aprofundado de boas práticas e condutas Screeps** (economia, papéis de creeps, sizing de corpo, recuperação de colapso, CPU/bucket e estrutura de `RawMemory`) como ponto de partida da ação evolutiva.
-- [ ] **F2.2** Implementar colônia viva `B0` (baseline de sobrevivência + condutas iniciais) rodando no servidor privado e gravando telemetria compacta em `RawMemory`.
-- [ ] **F2.3** Implementar coletor read-only em `apps/lab-server` para ler histórico offline do servidor privado, deduplicar eventos, detectar lacunas e persistir via Prisma.
+- [x] **F2.1** **Estudo aprofundado de boas práticas e condutas Screeps** consolidado em `docs/research/ESTUDO_CONDUTAS_SCREEPS_V1.md` (constantes físicas, papéis RCL 1–4, restrições duras de sobrevivência, CPU/memória e tabela de parâmetros evoluíveis `PolicyVersion`).
+- [x] **F2.2** Implementar colônia viva `B0` (baseline de sobrevivência + condutas iniciais) rodando no servidor privado (`W5N8`, `H:4 U:1`, `~1.3–1.88 CPU` observados nos ticks 2525–2650) e gravando telemetria compacta em `RawMemory.segments[0..1]`.
+- [x] **F2.3** Implementar coletor read-only em `apps/lab-server` (`PrivateDbJsonAdapter`, `ingest-service.ts`, `retention-service.ts` e CLI `npm run sync`), validado com ingestão real da colônia `W5N8` (tick `2807`, 6 eventos ingeridos, 0 lacunas, deduplicação idempotente confirmada na 2ª execução).
 - [ ] **F2.4** API local (Fastify) + painel web mínimo mostrando estado atual, resumo do período offline, eventos e métricas.
 
 ## Fase 3 — Inteligência Adaptativa, Evolutiva e Módulo DeepSeek Interno
