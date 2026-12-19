@@ -1,0 +1,97 @@
+import type { AksurimMemoryState } from "../policy/types.js";
+import { findCriticalRepairTarget } from "../roles/builder.js";
+import { recordTelemetryEvent } from "./telemetry-writer.js";
+
+/**
+ * Seleciona o hostil mais perigoso: primeiro HEAL, depois ATTACK/RANGED_ATTACK,
+ * desempatando pelo mais próximo do Spawn.
+ */
+export function selectPriorityHostile(
+  room: Room,
+  hostiles: Creep[],
+): Creep | null {
+  if (hostiles.length === 0) {
+    return null;
+  }
+
+  const spawn = room.find(FIND_MY_SPAWNS)[0];
+
+  const scored = hostiles.map((creep) => {
+    const hasHeal = creep.getActiveBodyparts(HEAL) > 0 ? 100 : 0;
+    const hasCombat =
+      creep.getActiveBodyparts(ATTACK) > 0 ||
+      creep.getActiveBodyparts(RANGED_ATTACK) > 0
+        ? 50
+        : 0;
+    const distPenalty = spawn ? spawn.pos.getRangeTo(creep.pos) : 0;
+    return { creep, priority: hasHeal + hasCombat - distPenalty };
+  });
+
+  scored.sort((a, b) => b.priority - a.priority);
+  return scored[0].creep;
+}
+
+/**
+ * Executa defesa da sala (Towers + ativação automática de Safe Mode sob ameaça real ao Spawn).
+ */
+export function runRoomDefense(
+  room: Room,
+  hostiles: Creep[],
+  state: AksurimMemoryState,
+): Creep | null {
+  const towers = room.find<StructureTower>(FIND_MY_STRUCTURES, {
+    filter: (structure) => structure.structureType === STRUCTURE_TOWER,
+  });
+
+  const priorityTarget = selectPriorityHostile(room, hostiles);
+
+  if (priorityTarget && towers.length > 0) {
+    for (const tower of towers) {
+      tower.attack(priorityTarget);
+    }
+  } else if (towers.length > 0) {
+    const repairTarget = findCriticalRepairTarget(room, 0.55);
+    if (repairTarget) {
+      for (const tower of towers) {
+        if (tower.store.getUsedCapacity(RESOURCE_ENERGY) > 500) {
+          tower.repair(repairTarget);
+        }
+      }
+    }
+  }
+
+  // Trava final de sobrevivência: Safe Mode automático se o Spawn sofrer dano real
+  // ou hostil armado encostar no Spawn sem Tower disponível
+  const controller = room.controller;
+  const spawn = room.find(FIND_MY_SPAWNS)[0];
+
+  if (
+    priorityTarget &&
+    controller &&
+    controller.my &&
+    spawn &&
+    controller.safeModeAvailable > 0 &&
+    !controller.safeMode &&
+    !controller.safeModeCooldown
+  ) {
+    const spawnDamaged = spawn.hits < spawn.hitsMax * 0.9;
+    const dangerCloseWithoutTower =
+      towers.length === 0 &&
+      spawn.pos.getRangeTo(priorityTarget.pos) <= 4 &&
+      (priorityTarget.getActiveBodyparts(ATTACK) > 0 ||
+        priorityTarget.getActiveBodyparts(RANGED_ATTACK) > 0);
+
+    if (spawnDamaged || dangerCloseWithoutTower) {
+      const res = controller.activateSafeMode();
+      if (res === OK) {
+        recordTelemetryEvent(state, room.name, "SAFE_MODE_ACTIVATED", {
+          reason: spawnDamaged ? "spawn_damaged" : "hostile_near_spawn",
+          hostileOwner: priorityTarget.owner.username,
+          spawnHits: spawn.hits,
+        });
+      }
+    }
+  }
+
+  return priorityTarget;
+}

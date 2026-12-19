@@ -1,4 +1,10 @@
-export type CreepRole = "harvester" | "upgrader" | "builder";
+export type CreepRole =
+  | "harvester"
+  | "upgrader"
+  | "builder"
+  | "miner"
+  | "hauler"
+  | "defender";
 
 export type WorkerBodyProfile = "BALANCED" | "WORK_HEAVY" | "CARRY_HEAVY";
 
@@ -36,7 +42,8 @@ export type TelemetryEventKind =
   | "LOW_BUCKET_MODE"
   | "DECISION_MADE"
   | "EXPERIENCE_EVALUATED"
-  | "CONSTRUCTION_PLANNED";
+  | "CONSTRUCTION_PLANNED"
+  | "SAFE_MODE_ACTIVATED";
 
 export interface TelemetryEventRecord {
   readonly seq: number;
@@ -133,6 +140,7 @@ declare global {
     role?: CreepRole;
     working?: boolean;
     homeRoom?: string;
+    sourceId?: Id<Source>;
   }
 
   interface Memory {

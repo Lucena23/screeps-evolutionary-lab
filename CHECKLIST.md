@@ -28,6 +28,6 @@
 - [ ] **F3.4** Ciclo evolutivo de políticas no servidor privado (comparação de versões, rollback automático e evidência de melhoria).
 
 ## Fase 4 — Aplicativo Standalone e Operação Real
-- [ ] **F4.1** Empacotar o aplicativo local para execução direta fora da IDE (executável/serviço standalone).
+- [x] **F4.1** Launcher standalone fora da IDE criado (`SCREEPS_WORLD_CommandCenter.bat`) para subir PostgreSQL Docker (se parado), iniciar o servidor local e abrir automaticamente o Centro de Comando em `http://127.0.0.1:4310` com duplo clique.
 - [ ] **F4.2** Conectar em modo **somente leitura** na conta real Screeps World (apenas com autorização explícita) para ler histórico offline e gerar diagnósticos.
 - [ ] **F4.3** Canal de promoção de políticas/parâmetros autorizados (versionado, idempotente, com rollback) — somente após validação completa no laboratório privado.

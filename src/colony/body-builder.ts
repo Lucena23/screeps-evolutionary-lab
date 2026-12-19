@@ -24,10 +24,6 @@ function getProfileUnit(profile: WorkerBodyProfile): BodyPartConstant[] {
   }
 }
 
-/**
- * Escala o corpo dinamicamente conforme o orçamento energético da sala.
- * Em emergência (ou energia < 300), retorna imediatamente o corpo mínimo de sobrevivência (200).
- */
 export function buildWorkerBody(
   energyBudget: number,
   profile: WorkerBodyProfile,
@@ -47,7 +43,6 @@ export function buildWorkerBody(
     remaining -= unitCost;
   }
 
-  // Aproveita sobra energética de 100+ para adicionar [CARRY, MOVE] se couber
   while (remaining >= 100 && body.length + 2 <= MAX_BODY_PARTS) {
     body.push(CARRY, MOVE);
     remaining -= 100;
@@ -58,6 +53,50 @@ export function buildWorkerBody(
   }
 
   return body;
+}
+
+/**
+ * Static Miner: até 5 WORK (10 energia/tick = taxa exata de regeneração de 1 Source) + 1 MOVE (550 energia).
+ */
+export function buildMinerBody(energyBudget: number): BodyPartConstant[] {
+  if (energyBudget >= 550) {
+    return [WORK, WORK, WORK, WORK, WORK, MOVE];
+  }
+  if (energyBudget >= 450) {
+    return [WORK, WORK, WORK, WORK, MOVE];
+  }
+  return [WORK, WORK, CARRY, MOVE]; // 300 fallback
+}
+
+/**
+ * Hauler puro: proporção 1:1 CARRY/MOVE (zero WORK), escalando até 12 partes no MVP.
+ */
+export function buildHaulerBody(energyBudget: number): BodyPartConstant[] {
+  const body: BodyPartConstant[] = [];
+  let remaining = energyBudget;
+
+  while (remaining >= 100 && body.length + 2 <= 12) {
+    body.push(CARRY, MOVE);
+    remaining -= 100;
+  }
+
+  return body.length > 0 ? body : [CARRY, MOVE];
+}
+
+/**
+ * Defender de combate corpo-a-corpo (TOUGH na frente para absorver dano, depois ATTACK e MOVE).
+ */
+export function buildDefenderBody(energyBudget: number): BodyPartConstant[] {
+  if (energyBudget >= 540) {
+    return [TOUGH, TOUGH, ATTACK, ATTACK, ATTACK, MOVE, MOVE, MOVE, MOVE, MOVE];
+  }
+  if (energyBudget >= 390) {
+    return [TOUGH, ATTACK, ATTACK, MOVE, MOVE, MOVE];
+  }
+  if (energyBudget >= 260) {
+    return [ATTACK, ATTACK, MOVE, MOVE];
+  }
+  return [TOUGH, ATTACK, MOVE, MOVE]; // 190
 }
 
 export function getEmergencyBodyCost(): number {

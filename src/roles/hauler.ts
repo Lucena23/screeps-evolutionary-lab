@@ -1,0 +1,92 @@
+import type { ColonyPolicyConfig } from "../policy/types.js";
+import { updateWorkingState } from "./shared.js";
+
+/**
+ * Hauler (Logística pura): coleta energia caída no chão ou nos Containers das Sources
+ * e distribui na fila de prioridade: Spawn/Extensions -> Tower -> Storage -> Upgraders/Builders.
+ */
+export function runHaulerRole(creep: Creep, policy: ColonyPolicyConfig): void {
+  const delivering = updateWorkingState(creep);
+  const reusePath = policy.reusePathTicks;
+
+  if (!delivering) {
+    const dropped = creep.pos.findClosestByPath(FIND_DROPPED_RESOURCES, {
+      filter: (r) => r.resourceType === RESOURCE_ENERGY && r.amount >= 50,
+    });
+    if (dropped) {
+      if (creep.pickup(dropped) === ERR_NOT_IN_RANGE) {
+        creep.moveTo(dropped, { reusePath });
+      }
+      return;
+    }
+
+    const containers = creep.room.find<StructureContainer>(FIND_STRUCTURES, {
+      filter: (s) =>
+        s.structureType === STRUCTURE_CONTAINER &&
+        s.store.getUsedCapacity(RESOURCE_ENERGY) >= 100,
+    });
+
+    if (containers.length > 0) {
+      containers.sort(
+        (a, b) =>
+          b.store.getUsedCapacity(RESOURCE_ENERGY) -
+          a.store.getUsedCapacity(RESOURCE_ENERGY),
+      );
+      if (creep.withdraw(containers[0], RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+        creep.moveTo(containers[0], { reusePath });
+      }
+    }
+    return;
+  }
+
+  // Prioridade 1: Spawn e Extensions
+  const spawnOrExt = creep.pos.findClosestByPath(FIND_MY_STRUCTURES, {
+    filter: (s) =>
+      (s.structureType === STRUCTURE_SPAWN ||
+        s.structureType === STRUCTURE_EXTENSION) &&
+      s.store.getFreeCapacity(RESOURCE_ENERGY) > 0,
+  });
+
+  if (spawnOrExt) {
+    if (creep.transfer(spawnOrExt, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+      creep.moveTo(spawnOrExt, { reusePath });
+    }
+    return;
+  }
+
+  // Prioridade 2: Tower abaixo de 80%
+  const tower = creep.pos.findClosestByPath(FIND_MY_STRUCTURES, {
+    filter: (s) =>
+      s.structureType === STRUCTURE_TOWER &&
+      s.store.getUsedCapacity(RESOURCE_ENERGY) <
+        s.store.getCapacity(RESOURCE_ENERGY) * 0.8,
+  });
+
+  if (tower) {
+    if (creep.transfer(tower, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+      creep.moveTo(tower, { reusePath });
+    }
+    return;
+  }
+
+  // Prioridade 3: Storage (RCL 4+)
+  const storage = creep.room.storage;
+  if (storage && storage.store.getFreeCapacity(RESOURCE_ENERGY) > 0) {
+    if (creep.transfer(storage, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+      creep.moveTo(storage, { reusePath });
+    }
+    return;
+  }
+
+  // Prioridade 4: entregar direto a um Upgrader ou Builder com espaço livre
+  const needyWorker = creep.pos.findClosestByPath(FIND_MY_CREEPS, {
+    filter: (c) =>
+      (c.memory.role === "upgrader" || c.memory.role === "builder") &&
+      c.store.getFreeCapacity(RESOURCE_ENERGY) >= 30,
+  });
+  if (needyWorker) {
+    if (creep.transfer(needyWorker, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+      creep.moveTo(needyWorker, { reusePath });
+    }
+  }
+}

@@ -1,5 +1,6 @@
 import { L1_ADAPTIVE_POLICY } from "./policy/b0-default.js";
 import { runCognitiveCycle } from "./cognitive/learner-l1.js";
+import { runRoomDefense } from "./colony/defense-manager.js";
 import {
   cleanDeadCreepsMemory,
   ensureAksurimMemory,
@@ -13,36 +14,12 @@ import {
   recordTelemetryEvent,
 } from "./colony/telemetry-writer.js";
 import { findCriticalRepairTarget, runBuilderRole } from "./roles/builder.js";
+import { runDefenderRole } from "./roles/defender.js";
 import { runHarvesterRole } from "./roles/harvester.js";
-import { runUpgraderRole } from "./roles/upgrader.js";
+import { runHaulerRole } from "./roles/hauler.js";
+import { runMinerRole } from "./roles/miner.js";
 import { upgradeRoomController } from "./roles/shared.js";
-
-function runRoomTowers(room: Room, hostiles: Creep[]): void {
-  const towers = room.find<StructureTower>(FIND_MY_STRUCTURES, {
-    filter: (structure) => structure.structureType === STRUCTURE_TOWER,
-  });
-
-  if (towers.length === 0) {
-    return;
-  }
-
-  if (hostiles.length > 0) {
-    const target = hostiles[0];
-    for (const tower of towers) {
-      tower.attack(target);
-    }
-    return;
-  }
-
-  const repairTarget = findCriticalRepairTarget(room, 0.5);
-  if (repairTarget) {
-    for (const tower of towers) {
-      if (tower.store.getUsedCapacity(RESOURCE_ENERGY) > 500) {
-        tower.repair(repairTarget);
-      }
-    }
-  }
-}
+import { runUpgraderRole } from "./roles/upgrader.js";
 
 export function loop(): void {
   const basePolicy = L1_ADAPTIVE_POLICY;
@@ -76,11 +53,15 @@ export function loop(): void {
       });
     }
 
-    runRoomTowers(room, hostiles);
+    // Defesa ativa: Towers + Safe Mode automático sob ameaça real ao Spawn
+    const priorityHostile = runRoomDefense(room, hostiles, state);
 
     const constructionSites = room.find(FIND_CONSTRUCTION_SITES);
     const currentCounts = countRoomCreeps(room.name);
-    const isEmergency = currentCounts.harvester === 0;
+    const hasEnergyFlow =
+      currentCounts.harvester > 0 ||
+      (currentCounts.miner > 0 && currentCounts.hauler > 0);
+    const isEmergency = !hasEnergyFlow;
 
     if (!lowBucketMode && !isEmergency) {
       runRoomPlanner(room, state, constructionSites.length);
@@ -106,6 +87,7 @@ export function loop(): void {
       state,
       constructionSites.length,
       needsRepair,
+      hostiles.length,
     );
 
     const controllerEmergency =
@@ -122,12 +104,23 @@ export function loop(): void {
         continue;
       }
 
+      if (creep.memory.role === "defender") {
+        runDefenderRole(creep, priorityHostile, policy);
+        continue;
+      }
+
       if (controllerEmergency && creep.store[RESOURCE_ENERGY] > 0) {
         upgradeRoomController(creep, policy.reusePathTicks);
         continue;
       }
 
       switch (creep.memory.role) {
+        case "miner":
+          runMinerRole(creep, policy);
+          break;
+        case "hauler":
+          runHaulerRole(creep, policy);
+          break;
         case "upgrader":
           runUpgraderRole(creep, policy);
           break;
@@ -146,10 +139,9 @@ export function loop(): void {
       Game.time - state.lastSnapshotTick >= policy.snapshotIntervalTicks;
 
     if (shouldWriteSnapshot) {
+      const c = spawnEval.creepCounts;
       const totalCreeps =
-        spawnEval.creepCounts.harvester +
-        spawnEval.creepCounts.upgrader +
-        spawnEval.creepCounts.builder;
+        c.harvester + c.upgrader + c.builder + c.miner + c.hauler + c.defender;
 
       flushTelemetrySnapshot(state, {
         schemaVersion: 1,
@@ -162,7 +154,7 @@ export function loop(): void {
         controllerProgress: controller.progress,
         controllerProgressTotal: controller.progressTotal,
         ticksToDowngrade: controller.ticksToDowngrade,
-        creepCounts: spawnEval.creepCounts,
+        creepCounts: c,
         totalCreeps,
         hostileCount: hostiles.length,
         constructionSites: constructionSites.length,
@@ -180,8 +172,9 @@ export function loop(): void {
     }
 
     if (Game.time % 25 === 0) {
+      const c = spawnEval.creepCounts;
       console.log(
-        `[SCREEPS_WORLD] Tick=${Game.time} Room=${room.name} RCL=${controller.level} Action=${cognitive.activeAction} Energy=${room.energyAvailable}/${room.energyCapacityAvailable} Creeps(H:${spawnEval.creepCounts.harvester} U:${spawnEval.creepCounts.upgrader} B:${spawnEval.creepCounts.builder}) CPU=${Game.cpu.getUsed().toFixed(2)}`,
+        `[SCREEPS_WORLD] Tick=${Game.time} Room=${room.name} RCL=${controller.level} Action=${cognitive.activeAction} Energy=${room.energyAvailable}/${room.energyCapacityAvailable} Creeps(H:${c.harvester} M:${c.miner} HL:${c.hauler} U:${c.upgrader} B:${c.builder} D:${c.defender}) CPU=${Game.cpu.getUsed().toFixed(2)}`,
       );
     }
   }

@@ -13,7 +13,12 @@ export function classifyColonyContext(
   const capacity = Math.max(1, room.energyCapacityAvailable);
   const energyRatio = Math.round((room.energyAvailable / capacity) * 100) / 100;
   const creepCount =
-    creepCounts.harvester + creepCounts.upgrader + creepCounts.builder;
+    creepCounts.harvester +
+    creepCounts.upgrader +
+    creepCounts.builder +
+    creepCounts.miner +
+    creepCounts.hauler +
+    creepCounts.defender;
 
   let phaseTag = "STABLE";
   if (emergencyMode) {

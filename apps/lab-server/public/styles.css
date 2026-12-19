@@ -525,7 +525,8 @@ code {
 
 .kind-EMERGENCY_RECOVERY,
 .kind-HOSTILE_DETECTED,
-.kind-CONTROLLER_EMERGENCY {
+.kind-CONTROLLER_EMERGENCY,
+.kind-SAFE_MODE_ACTIVATED {
   background: rgba(239, 68, 68, 0.16);
   color: #fca5a5;
 }

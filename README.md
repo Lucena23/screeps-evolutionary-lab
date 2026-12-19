@@ -19,6 +19,11 @@ O objetivo é construir um sistema completo e desacoplado:
 
 ---
 
+## Como abrir fora da IDE (Standalone)
+Dê um **duplo clique** em `SCREEPS_WORLD_CommandCenter.bat` na raiz do projeto (ou crie um atalho dele na sua Área de Trabalho). Ele verifica o PostgreSQL Docker, inicia o servidor local e abre automaticamente o Centro de Comando em `http://127.0.0.1:4310`.
+
+---
+
 ## Documentos normativos
 - `BLUEPRINT.md` — visão de produto, arquitetura, modelo cognitivo/evolutivo e empacotamento standalone.
 - `REGRAS_DO_PROJETO.md` — regras de segurança, banco de dados, qualidade e governança.
