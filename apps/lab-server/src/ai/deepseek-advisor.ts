@@ -139,15 +139,25 @@ export async function runOfflineAiAnalysis(
   prisma: PrismaClient,
   options: RunAnalysisOptions = {},
 ) {
-  const colony = await prisma.colony.findFirst({
-    orderBy: { updatedAt: "desc" },
-  });
+  const configuredMode =
+    process.env.SCREEPS_SOURCE_MODE?.trim().toLowerCase() === "mmo"
+      ? "MMO"
+      : "PRIVATE";
+
+  const colony =
+    (await prisma.colony.findFirst({
+      where: { environment: configuredMode },
+      orderBy: { updatedAt: "desc" },
+    })) ??
+    (await prisma.colony.findFirst({
+      orderBy: { updatedAt: "desc" },
+    }));
 
   if (!colony) {
     throw new Error("Nenhuma colônia encontrada no banco. Sincronize primeiro.");
   }
 
-  const [snapshots, events, estimates, lastSync, previousAnalyses, recentProposals] =
+  const [snapshots, events, colonyDecisions, lastSync, previousAnalyses, recentProposals] =
     await Promise.all([
       prisma.colonySnapshot.findMany({
         where: { colonyId: colony.id },
@@ -159,9 +169,10 @@ export async function runOfflineAiAnalysis(
         orderBy: { tick: "desc" },
         take: 40,
       }),
-      prisma.strategyEstimate.findMany({
-        orderBy: [{ meanValue: "desc" }, { samples: "desc" }],
-        take: 15,
+      prisma.decision.findMany({
+        where: { colonyId: colony.id },
+        select: { contextKey: true },
+        distinct: ["contextKey"],
       }),
       prisma.syncSession.findFirst({
         where: { colonyId: colony.id },
@@ -195,6 +206,16 @@ export async function runOfflineAiAnalysis(
         },
       }),
     ]);
+
+  const observedContexts = colonyDecisions.map((d) => d.contextKey);
+  const estimates =
+    observedContexts.length > 0
+      ? await prisma.strategyEstimate.findMany({
+          where: { contextKey: { in: observedContexts } },
+          orderBy: [{ meanValue: "desc" }, { samples: "desc" }],
+          take: 15,
+        })
+      : [];
 
   if (snapshots.length === 0) {
     throw new Error("Sem snapshots suficientes para análise.");

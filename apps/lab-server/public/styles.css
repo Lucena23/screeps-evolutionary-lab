@@ -424,6 +424,12 @@ code {
   border-color: rgba(245, 158, 11, 0.45);
 }
 
+.env-badge.mmo-write {
+  background: rgba(34, 197, 94, 0.16);
+  color: #86efac;
+  border-color: rgba(34, 197, 94, 0.5);
+}
+
 .topbar-actions {
   display: flex;
   align-items: center;

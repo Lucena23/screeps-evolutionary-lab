@@ -1,5 +1,6 @@
 const state = {
   autoSyncTimer: null,
+  autoSyncIntervalMs: 15000,
 };
 
 function $(id) {
@@ -127,9 +128,31 @@ function renderOverview(data) {
   const activePolicy = (data.policies || []).find((p) => p.status === "ACTIVE") || data.policies?.[0];
 
   const envBadge = $("env-badge");
-  envBadge.textContent =
-    data.environment === "MMO" ? "MMO (READ-ONLY)" : "LABORATÓRIO PRIVADO";
-  envBadge.className = data.environment === "MMO" ? "env-badge mmo" : "env-badge";
+  const isMmo = data.environment === "MMO" || data.configuredMode === "MMO";
+  const desiredInterval = isMmo ? 60000 : 15000;
+
+  if (state.autoSyncIntervalMs !== desiredInterval) {
+    state.autoSyncIntervalMs = desiredInterval;
+    if (state.autoSyncTimer) {
+      clearInterval(state.autoSyncTimer);
+      state.autoSyncTimer = setInterval(() => void triggerSync(), state.autoSyncIntervalMs);
+    }
+  }
+
+  $("auto-sync-label").textContent = isMmo
+    ? "Auto-sync (60s · MMO)"
+    : "Auto-sync (15s)";
+
+  if (isMmo && data.mmoWriteActive) {
+    envBadge.textContent = "MMO (COMANDO ATIVO)";
+    envBadge.className = "env-badge mmo-write";
+  } else if (isMmo) {
+    envBadge.textContent = "MMO (READ-ONLY)";
+    envBadge.className = "env-badge mmo";
+  } else {
+    envBadge.textContent = "LABORATÓRIO PRIVADO";
+    envBadge.className = "env-badge";
+  }
 
   $("colony-heading").textContent = colony
     ? `Colônia ${colony.name} · Sala ${colony.room}`
@@ -498,7 +521,10 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   $("auto-sync-toggle").addEventListener("change", (ev) => {
     if (ev.target.checked) {
-      state.autoSyncTimer = setInterval(() => void triggerSync(), 15000);
+      state.autoSyncTimer = setInterval(
+        () => void triggerSync(),
+        state.autoSyncIntervalMs,
+      );
     } else if (state.autoSyncTimer) {
       clearInterval(state.autoSyncTimer);
       state.autoSyncTimer = null;

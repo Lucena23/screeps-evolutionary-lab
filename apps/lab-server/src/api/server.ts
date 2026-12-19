@@ -92,33 +92,48 @@ function serveStaticFile(
 }
 
 async function buildOverview(prisma: PrismaClient) {
+  const configuredMode =
+    process.env.SCREEPS_SOURCE_MODE?.trim().toLowerCase() === "mmo"
+      ? "MMO"
+      : "PRIVATE";
+
+  const activeColony =
+    (await prisma.colony.findFirst({
+      where: { environment: configuredMode },
+      orderBy: { updatedAt: "desc" },
+    })) ??
+    (await prisma.colony.findFirst({
+      orderBy: { updatedAt: "desc" },
+    }));
+
+  const colonyFilter = activeColony ? { colonyId: activeColony.id } : undefined;
+
   const [
-    colonies,
     policies,
     syncSessions,
     events,
     decisions,
-    strategyEstimates,
     analyses,
     proposals,
+    snapshotsDesc,
     counts,
   ] = await Promise.all([
-    prisma.colony.findMany({
-      orderBy: { updatedAt: "desc" },
-    }),
     prisma.policyVersion.findMany({
       orderBy: { createdAt: "desc" },
       take: 20,
     }),
     prisma.syncSession.findMany({
+      where: colonyFilter,
       orderBy: { startedAt: "desc" },
       take: 12,
     }),
     prisma.telemetryEvent.findMany({
+      where: colonyFilter,
       orderBy: [{ tick: "desc" }, { seq: "desc" }],
       take: 50,
     }),
     prisma.decision.findMany({
+      where: colonyFilter,
       orderBy: { tick: "desc" },
       take: 25,
       include: {
@@ -128,20 +143,13 @@ async function buildOverview(prisma: PrismaClient) {
         },
       },
     }),
-    prisma.strategyEstimate.findMany({
-      orderBy: [{ meanValue: "desc" }, { samples: "desc" }],
-      take: 40,
-      include: {
-        policyVersion: {
-          select: { name: true, version: true },
-        },
-      },
-    }),
     prisma.aiAnalysis.findMany({
+      where: colonyFilter,
       orderBy: { createdAt: "desc" },
       take: 10,
     }),
     prisma.policyProposal.findMany({
+      where: colonyFilter,
       orderBy: { createdAt: "desc" },
       take: 40,
       include: {
@@ -150,33 +158,54 @@ async function buildOverview(prisma: PrismaClient) {
         },
       },
     }),
+    activeColony
+      ? prisma.colonySnapshot.findMany({
+          where: { colonyId: activeColony.id },
+          orderBy: { tick: "desc" },
+          take: 60,
+        })
+      : Promise.resolve([]),
     Promise.all([
       prisma.colony.count(),
-      prisma.colonySnapshot.count(),
-      prisma.telemetryEvent.count(),
+      prisma.colonySnapshot.count({ where: colonyFilter }),
+      prisma.telemetryEvent.count({ where: colonyFilter }),
       prisma.policyVersion.count(),
-      prisma.decision.count(),
-      prisma.strategyEstimate.count(),
-      prisma.aiAnalysis.count(),
+      prisma.decision.count({ where: colonyFilter }),
+      prisma.aiAnalysis.count({ where: colonyFilter }),
     ]),
   ]);
 
-  const activeColony = colonies[0] ?? null;
-
-  const snapshotsDesc = activeColony
-    ? await prisma.colonySnapshot.findMany({
-        where: { colonyId: activeColony.id },
-        orderBy: { tick: "desc" },
-        take: 60,
-      })
-    : [];
+  // Isola StrategyEstimate apenas aos contextos realmente observados nesta colônia
+  const observedContexts = Array.from(
+    new Set(decisions.map((d) => d.contextKey)),
+  );
+  const strategyEstimates =
+    observedContexts.length > 0
+      ? await prisma.strategyEstimate.findMany({
+          where: { contextKey: { in: observedContexts } },
+          orderBy: [{ meanValue: "desc" }, { samples: "desc" }],
+          take: 40,
+          include: {
+            policyVersion: {
+              select: { name: true, version: true },
+            },
+          },
+        })
+      : [];
 
   const snapshots = [...snapshotsDesc].reverse();
   const latestSnapshot = snapshotsDesc[0] ?? null;
+  const mmoWriteActive =
+    configuredMode === "MMO" &&
+    process.env.SCREEPS_MMO_WRITE_ENABLED?.trim().toLowerCase() === "true" &&
+    Boolean(process.env.SCREEPS_MMO_WRITE_TOKEN?.trim()) &&
+    process.env.SCREEPS_MMO_WRITE_TOKEN?.trim() !== "CHANGE_ME";
 
   return {
     serverTime: new Date().toISOString(),
-    environment: activeColony?.environment ?? "PRIVATE",
+    environment: activeColony?.environment ?? configuredMode,
+    configuredMode,
+    mmoWriteActive,
     activeColony,
     latestSnapshot,
     snapshots,
@@ -193,8 +222,8 @@ async function buildOverview(prisma: PrismaClient) {
       events: counts[2],
       policies: counts[3],
       decisions: counts[4],
-      strategyEstimates: counts[5],
-      aiAnalyses: counts[6],
+      strategyEstimates: strategyEstimates.length,
+      aiAnalyses: counts[5],
     },
     deepseekConfigured: Boolean(process.env.DEEPSEEK_API_KEY?.trim()),
     deepseekEnabled:
