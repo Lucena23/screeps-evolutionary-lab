@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
+import { SCREEPS_ADVISOR_KNOWLEDGE } from "./knowledge.js";
 
 export interface ParameterProposal {
   parameter: string;
@@ -145,26 +146,41 @@ export async function runOfflineAiAnalysis(
     throw new Error("Nenhuma colônia encontrada no banco. Sincronize primeiro.");
   }
 
-  const [snapshots, events, estimates, lastSync] = await Promise.all([
-    prisma.colonySnapshot.findMany({
-      where: { colonyId: colony.id },
-      orderBy: { tick: "desc" },
-      take: 40,
-    }),
-    prisma.telemetryEvent.findMany({
-      where: { colonyId: colony.id },
-      orderBy: { tick: "desc" },
-      take: 40,
-    }),
-    prisma.strategyEstimate.findMany({
-      orderBy: [{ meanValue: "desc" }, { samples: "desc" }],
-      take: 15,
-    }),
-    prisma.syncSession.findFirst({
-      where: { colonyId: colony.id },
-      orderBy: { startedAt: "desc" },
-    }),
-  ]);
+  const [snapshots, events, estimates, lastSync, previousAnalyses] =
+    await Promise.all([
+      prisma.colonySnapshot.findMany({
+        where: { colonyId: colony.id },
+        orderBy: { tick: "desc" },
+        take: 40,
+      }),
+      prisma.telemetryEvent.findMany({
+        where: { colonyId: colony.id },
+        orderBy: { tick: "desc" },
+        take: 40,
+      }),
+      prisma.strategyEstimate.findMany({
+        orderBy: [{ meanValue: "desc" }, { samples: "desc" }],
+        take: 15,
+      }),
+      prisma.syncSession.findFirst({
+        where: { colonyId: colony.id },
+        orderBy: { startedAt: "desc" },
+      }),
+      prisma.aiAnalysis.findMany({
+        where: {
+          colonyId: colony.id,
+          status: { in: ["COMPLETED", "MOCK"] },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 3,
+        select: {
+          status: true,
+          createdAt: true,
+          diagnosis: true,
+          proposals: true,
+        },
+      }),
+    ]);
 
   if (snapshots.length === 0) {
     throw new Error("Sem snapshots suficientes para análise.");
@@ -197,13 +213,19 @@ export async function runOfflineAiAnalysis(
       samples: e.samples,
       meanValue: e.meanValue,
     })),
+    previousAnalyses: previousAnalyses.map((a) => ({
+      status: a.status,
+      at: a.createdAt.toISOString(),
+      diagnosis: a.diagnosis.slice(0, 260),
+    })),
   };
 
   const promptSummary = `Room=${digest.room} RCL=${digest.rcl} Tick=${digest.latestTick} Snaps=${digest.snapshotsAnalyzed} AvgEnergy=${digest.avgEnergy}/${digest.energyCapacity} AvgCPU=${digest.avgCpu}`;
 
   const requestedMode = options.mode ?? "mock";
   const apiKey = process.env.DEEPSEEK_API_KEY?.trim() ?? "";
-  const deepseekEnabled = process.env.DEEPSEEK_ENABLED === "true";
+  const deepseekEnabled =
+    process.env.DEEPSEEK_ENABLED?.trim().toLowerCase() === "true";
 
   if (requestedMode === "mock") {
     const structured = buildMockDiagnosis(digest);
@@ -256,12 +278,11 @@ export async function runOfflineAiAnalysis(
         messages: [
           {
             role: "system",
-            content:
-              "Você é um arquiteto especialista em Screeps: World. Analise o resumo JSON do histórico offline da colônia e responda EXCLUSIVAMENTE em JSON válido com o formato: {\"diagnosis\": \"texto conciso em português do Brasil\", \"proposals\": [{\"parameter\": \"um dos parâmetros permitidos\", \"currentValue\": \"valor atual\", \"suggestedValue\": \"valor sugerido\", \"rationale\": \"motivo técnico\"}]}. Parâmetros permitidos: targetHarvestersPerSource, targetUpgraders, targetBuilders, workerBodyProfile, spawnEnergyReserveRatio, repairThresholdRatio, reusePathTicks, snapshotIntervalTicks, roomInfrastructure. Nunca gere código JavaScript executável.",
+            content: SCREEPS_ADVISOR_KNOWLEDGE,
           },
           {
             role: "user",
-            content: `Resumo real da colônia no PostgreSQL:\n${JSON.stringify(digest)}`,
+            content: `Analise o resumo real mais recente da colônia no PostgreSQL (incluindo previousAnalyses para evitar repetir recomendações já feitas sem evolução):\n${JSON.stringify(digest)}`,
           },
         ],
       }),

@@ -185,7 +185,8 @@ async function buildOverview(prisma: PrismaClient) {
       aiAnalyses: counts[6],
     },
     deepseekConfigured: Boolean(process.env.DEEPSEEK_API_KEY?.trim()),
-    deepseekEnabled: process.env.DEEPSEEK_ENABLED === "true",
+    deepseekEnabled:
+      process.env.DEEPSEEK_ENABLED?.trim().toLowerCase() === "true",
   };
 }
 

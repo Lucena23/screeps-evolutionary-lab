@@ -35,7 +35,8 @@ export type TelemetryEventKind =
   | "CONTROLLER_EMERGENCY"
   | "LOW_BUCKET_MODE"
   | "DECISION_MADE"
-  | "EXPERIENCE_EVALUATED";
+  | "EXPERIENCE_EVALUATED"
+  | "CONSTRUCTION_PLANNED";
 
 export interface TelemetryEventRecord {
   readonly seq: number;

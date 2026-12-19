@@ -1,0 +1,207 @@
+import type { AksurimMemoryState } from "../policy/types.js";
+import { recordTelemetryEvent } from "./telemetry-writer.js";
+
+const PLANNER_INTERVAL_TICKS = 50;
+const MAX_PENDING_SITES = 4;
+
+function isBuildableTile(
+  room: Room,
+  terrain: RoomTerrain,
+  x: number,
+  y: number,
+): boolean {
+  if (x < 4 || x > 45 || y < 4 || y > 45) {
+    return false;
+  }
+  if (terrain.get(x, y) === TERRAIN_MASK_WALL) {
+    return false;
+  }
+  const structures = room.lookForAt(LOOK_STRUCTURES, x, y);
+  if (structures.length > 0) {
+    return false;
+  }
+  const sites = room.lookForAt(LOOK_CONSTRUCTION_SITES, x, y);
+  if (sites.length > 0) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Encontra um tile livre em padrão xadrez ao redor do Spawn (garante corredores livres para creeps).
+ */
+function findCheckerboardSpot(
+  room: Room,
+  terrain: RoomTerrain,
+  origin: RoomPosition,
+  minRadius: number,
+  maxRadius: number,
+): { x: number; y: number } | null {
+  for (let radius = minRadius; radius <= maxRadius; radius += 1) {
+    for (let dx = -radius; dx <= radius; dx += 1) {
+      for (let dy = -radius; dy <= radius; dy += 1) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) {
+          continue;
+        }
+        // Padrão xadrez: deixa sempre tiles diagonais/ortogonais abertos para circulação
+        if ((dx + dy) % 2 !== 0) {
+          continue;
+        }
+        const x = origin.x + dx;
+        const y = origin.y + dy;
+        if (isBuildableTile(room, terrain, x, y)) {
+          return { x, y };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function planSourceContainers(
+  room: Room,
+  terrain: RoomTerrain,
+  spawnPos: RoomPosition,
+  state: AksurimMemoryState,
+  rcl: number,
+): boolean {
+  const sources = room.find(FIND_SOURCES);
+  for (const source of sources) {
+    const existing = source.pos.findInRange(FIND_STRUCTURES, 1, {
+      filter: (s) => s.structureType === STRUCTURE_CONTAINER,
+    });
+    const pending = source.pos.findInRange(FIND_CONSTRUCTION_SITES, 1, {
+      filter: (s) => s.structureType === STRUCTURE_CONTAINER,
+    });
+
+    if (existing.length > 0 || pending.length > 0) {
+      continue;
+    }
+
+    let bestSpot: { x: number; y: number; dist: number } | null = null;
+    for (let dx = -1; dx <= 1; dx += 1) {
+      for (let dy = -1; dy <= 1; dy += 1) {
+        if (dx === 0 && dy === 0) continue;
+        const x = source.pos.x + dx;
+        const y = source.pos.y + dy;
+        if (!isBuildableTile(room, terrain, x, y)) continue;
+        const dist = spawnPos.getRangeTo(x, y);
+        if (!bestSpot || dist < bestSpot.dist) {
+          bestSpot = { x, y, dist };
+        }
+      }
+    }
+
+    if (bestSpot) {
+      const res = room.createConstructionSite(
+        bestSpot.x,
+        bestSpot.y,
+        STRUCTURE_CONTAINER,
+      );
+      if (res === OK) {
+        recordTelemetryEvent(state, room.name, "CONSTRUCTION_PLANNED", {
+          structureType: STRUCTURE_CONTAINER,
+          x: bestSpot.x,
+          y: bestSpot.y,
+          rcl,
+        });
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Auto-planner leve (roda a cada 50 ticks) para evoluir a infraestrutura da sala:
+ * 1. Extensions em padrão xadrez ao redor do Spawn (RCL 2+: 5 -> 10 -> 20).
+ * 2. Containers adjacentes às Sources (RCL 2+, base para Static Mining).
+ * 3. Primeira Tower defensiva próxima ao Spawn assim que atingir RCL 3.
+ */
+export function runRoomPlanner(
+  room: Room,
+  state: AksurimMemoryState,
+  pendingSitesCount: number,
+): void {
+  const controller = room.controller;
+  if (!controller || !controller.my || controller.level < 2) {
+    return;
+  }
+
+  if (Game.time % PLANNER_INTERVAL_TICKS !== 0) {
+    return;
+  }
+
+  if (pendingSitesCount >= MAX_PENDING_SITES) {
+    return;
+  }
+
+  const spawn = room.find(FIND_MY_SPAWNS)[0];
+  if (!spawn) {
+    return;
+  }
+
+  const rcl = controller.level;
+  const terrain = room.getTerrain();
+
+  // Prioridade 1 (RCL 3+): garantir a 1ª Tower defensiva
+  if (rcl >= 3) {
+    const towersCount =
+      room.find(FIND_MY_STRUCTURES, {
+        filter: (s) => s.structureType === STRUCTURE_TOWER,
+      }).length +
+      room.find(FIND_MY_CONSTRUCTION_SITES, {
+        filter: (s) => s.structureType === STRUCTURE_TOWER,
+      }).length;
+
+    if (towersCount === 0) {
+      const spot = findCheckerboardSpot(room, terrain, spawn.pos, 2, 5);
+      if (spot) {
+        const res = room.createConstructionSite(spot.x, spot.y, STRUCTURE_TOWER);
+        if (res === OK) {
+          recordTelemetryEvent(state, room.name, "CONSTRUCTION_PLANNED", {
+            structureType: STRUCTURE_TOWER,
+            x: spot.x,
+            y: spot.y,
+            rcl,
+          });
+          return;
+        }
+      }
+    }
+  }
+
+  // Prioridade 2 (RCL 2+): Extensions até o limite do RCL (máx. 10 no MVP para manter base compacta)
+  const rclLimit = CONTROLLER_STRUCTURES[STRUCTURE_EXTENSION][rcl] ?? 0;
+  const targetExtensions = Math.min(rclLimit, 10);
+  const existingExtensions =
+    room.find(FIND_MY_STRUCTURES, {
+      filter: (s) => s.structureType === STRUCTURE_EXTENSION,
+    }).length +
+    room.find(FIND_MY_CONSTRUCTION_SITES, {
+      filter: (s) => s.structureType === STRUCTURE_EXTENSION,
+    }).length;
+
+  if (existingExtensions < targetExtensions) {
+    const spot = findCheckerboardSpot(room, terrain, spawn.pos, 2, 7);
+    if (spot) {
+      const res = room.createConstructionSite(
+        spot.x,
+        spot.y,
+        STRUCTURE_EXTENSION,
+      );
+      if (res === OK) {
+        recordTelemetryEvent(state, room.name, "CONSTRUCTION_PLANNED", {
+          structureType: STRUCTURE_EXTENSION,
+          x: spot.x,
+          y: spot.y,
+          rcl,
+        });
+        return;
+      }
+    }
+  }
+
+  // Prioridade 3 (RCL 2+): 1 Container adjacente a cada Source
+  planSourceContainers(room, terrain, spawn.pos, state, rcl);
+}

@@ -4,6 +4,7 @@ import {
   cleanDeadCreepsMemory,
   ensureAksurimMemory,
 } from "./colony/memory-cleaner.js";
+import { runRoomPlanner } from "./colony/room-planner.js";
 import { countRoomCreeps, runSpawnManager } from "./colony/spawn-manager.js";
 import {
   activateTelemetrySegments,
@@ -80,6 +81,10 @@ export function loop(): void {
     const constructionSites = room.find(FIND_CONSTRUCTION_SITES);
     const currentCounts = countRoomCreeps(room.name);
     const isEmergency = currentCounts.harvester === 0;
+
+    if (!lowBucketMode && !isEmergency) {
+      runRoomPlanner(room, state, constructionSites.length);
+    }
 
     // Motor Cognitivo B1 (Utility AI) + L1 (Aprendizado Incremental)
     const cognitive = runCognitiveCycle(

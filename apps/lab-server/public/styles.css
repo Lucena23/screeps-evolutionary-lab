@@ -236,8 +236,8 @@ code {
 }
 
 .btn-secondary:disabled {
-  opacity: 0.5;
-  cursor: wait;
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .advisor-actions {
@@ -369,8 +369,8 @@ code {
 }
 
 .btn-primary:disabled {
-  opacity: 0.5;
-  cursor: wait;
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .banner {
@@ -548,6 +548,11 @@ code {
 .kind-EXPERIENCE_EVALUATED {
   background: rgba(168, 85, 247, 0.2);
   color: #d8b4fe;
+}
+
+.kind-CONSTRUCTION_PLANNED {
+  background: rgba(20, 184, 166, 0.2);
+  color: #5eead4;
 }
 
 .tag-explore {
