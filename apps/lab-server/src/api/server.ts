@@ -2,6 +2,10 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { runOfflineAiAnalysis } from "../ai/deepseek-advisor.js";
+import {
+  decidePolicyProposal,
+  type ProposalDecisionAction,
+} from "../ai/proposal-service.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { createTelemetryAdapterFromEnv } from "../telemetry/adapter-factory.js";
 import { ingestTelemetry } from "../telemetry/ingest-service.js";
@@ -96,6 +100,7 @@ async function buildOverview(prisma: PrismaClient) {
     decisions,
     strategyEstimates,
     analyses,
+    proposals,
     counts,
   ] = await Promise.all([
     prisma.colony.findMany({
@@ -136,6 +141,15 @@ async function buildOverview(prisma: PrismaClient) {
       orderBy: { createdAt: "desc" },
       take: 10,
     }),
+    prisma.policyProposal.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 40,
+      include: {
+        appliedPolicyVersion: {
+          select: { name: true, version: true },
+        },
+      },
+    }),
     Promise.all([
       prisma.colony.count(),
       prisma.colonySnapshot.count(),
@@ -172,6 +186,7 @@ async function buildOverview(prisma: PrismaClient) {
     decisions,
     strategyEstimates,
     analyses,
+    proposals,
     totals: {
       colonies: counts[0],
       snapshots: counts[1],
@@ -233,6 +248,42 @@ export function createLabHttpServer(prisma: PrismaClient): http.Server {
         sendJson(res, 200, {
           ok: true,
           analysis,
+          overview,
+        });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/proposals/decide") {
+        const body = await readJsonBody(req);
+        const proposalId =
+          typeof body.proposalId === "string" ? body.proposalId.trim() : "";
+        const rawAction =
+          typeof body.action === "string" ? body.action.trim().toLowerCase() : "";
+
+        if (
+          !proposalId ||
+          (rawAction !== "approve" &&
+            rawAction !== "reject" &&
+            rawAction !== "standby" &&
+            rawAction !== "discard")
+        ) {
+          sendJson(res, 400, {
+            ok: false,
+            error:
+              "Informe proposalId válido e action em: approve | reject | standby | discard.",
+          });
+          return;
+        }
+
+        const result = await decidePolicyProposal(
+          prisma,
+          proposalId,
+          rawAction as ProposalDecisionAction,
+        );
+        const overview = await buildOverview(prisma);
+        sendJson(res, 200, {
+          ok: true,
+          result,
           overview,
         });
         return;

@@ -19,6 +19,13 @@ export interface RawSnapshotPayload {
   totalCreeps: number;
   hostileCount: number;
   constructionSites: number;
+  infrastructure?: {
+    extensions: number;
+    containers: number;
+    towers: number;
+    hasStorage: boolean;
+    staticMiningActive: boolean;
+  };
   cpuUsed: number;
   cpuLimit: number;
   bucket: number;

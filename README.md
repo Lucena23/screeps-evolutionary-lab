@@ -43,19 +43,21 @@ flowchart LR
   - Transição automática para **Static Miners (até 5 `WORK`) + Haulers** com *pre-spawning* (`ticksToLive < 50`) assim que os Containers e a capacidade energética estiverem disponíveis.
 - **Sobrevivência e Defesa Ativa:**
   - Recuperação automática de colapso (*Emergency Bootstrap Creep* de 200 energia), proteção contra *Controller Downgrade* e proteção de `CPU bucket`.
-  - Priorização inteligente de alvos hostis (`HEAL > ATTACK`), coordenação de Towers, spawn prioritário de `defender` e ativação automática de **Safe Mode** sob ameaça direta ao Spawn.
+  - Priorização inteligente de alvos hostis (`HEAL > ATTACK`), coordenação de Towers, spawn prioritário de `defender` (com **reciclagem automática `spawn.recycleCreep`** após 150 ticks de paz para devolver energia à economia) e ativação automática de **Safe Mode** sob ameaça direta ao Spawn.
+  - **Canal de Promoção + Auto-Rollback:** lê overrides aprovados em `RawMemory.segments[2]`, emite ACK `POLICY_PROMOTED` e reverte automaticamente (`POLICY_ROLLED_BACK`) se ocorrerem emergências recorrentes.
 
 ### 2. Backend, Banco Relacional e Centro de Comando (`apps/lab-server/`)
 - **Persistência em PostgreSQL 18 (Docker) + Prisma 7 (`@prisma/adapter-pg`):**
-  - Schema normalizado com **9 entidades:** `Colony`, `SyncSession`, `ColonySnapshot`, `TelemetryEvent`, `PolicyVersion` (com genealogia `parentId`), `Decision`, `Experience`, `StrategyEstimate` e `AiAnalysis`.
+  - Schema normalizado com **10 entidades:** `Colony`, `SyncSession`, `ColonySnapshot` (incluindo `infrastructure`), `TelemetryEvent`, `PolicyVersion` (com genealogia `parentId`), `Decision`, `Experience`, `StrategyEstimate`, `AiAnalysis` e `PolicyProposal`.
   - Ingestão transacional 100% idempotente, detecção de lacunas offline e serviço de retenção de telemetria bruta que preserva integralmente o conhecimento aprendido.
 - **Adaptadores de Origem Desacoplados (Somente Leitura):**
   - `PrivateDbJsonAdapter` para o servidor privado local Steam.
   - `ScreepsHttpAdapter` para leitura oficial via `GET /api/user/memory-segment` no Screeps World MMO (`X-Token` restrito, tratamento de rate limit `429`, zero chamadas `POST`).
 - **Interface Mission Control (`127.0.0.1:4310`):**
   - 4 painéis dedicados (**Cockpit da Colônia**, **Histórico Offline**, **Cérebro Evolutivo** e **Consultor DeepSeek**) com layout fixo estilo console, gráficos SVG reais de Energia/CPU e sincronização manual ou automática.
-- **Consultor DeepSeek Interno (Opcional e Sob Demanda):**
-  - Acionado apenas manualmente pelo usuário; combina **Knowledge Base técnico do projeto** + memória das análises anteriores + métricas reais do PostgreSQL, devolvendo diagnóstico em português e propostas validadas por schema com contabilização de tokens e custo.
+- **Consultor DeepSeek Interno + Governança *Human-in-the-Loop*:**
+  - Acionado apenas manualmente pelo usuário; combina **Knowledge Base técnico do projeto** + memória das análises/decisões anteriores + infraestrutura e métricas reais do PostgreSQL.
+  - Fila interativa de governança (**Aceitar e Aplicar** · **Standby → Ativar/Excluir** · **Negar**) que valida faixas seguras, cria nova `PolicyVersion` automaticamente e separa sugestões de código em **Backlog de Engenharia**.
 
 ---
 

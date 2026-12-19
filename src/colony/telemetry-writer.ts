@@ -7,11 +7,16 @@ import type {
 
 const SNAPSHOT_SEGMENT_ID = 0;
 const EVENTS_SEGMENT_ID = 1;
+const COMMAND_SEGMENT_ID = 2;
 const MAX_BUFFERED_EVENTS = 180;
 const MAX_SEGMENT_BYTES = 90_000;
 
 export function activateTelemetrySegments(): void {
-  RawMemory.setActiveSegments([SNAPSHOT_SEGMENT_ID, EVENTS_SEGMENT_ID]);
+  RawMemory.setActiveSegments([
+    SNAPSHOT_SEGMENT_ID,
+    EVENTS_SEGMENT_ID,
+    COMMAND_SEGMENT_ID,
+  ]);
 }
 
 export function recordTelemetryEvent(

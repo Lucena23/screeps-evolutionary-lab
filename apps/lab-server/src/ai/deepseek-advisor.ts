@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 import { SCREEPS_ADVISOR_KNOWLEDGE } from "./knowledge.js";
+import { AUTO_APPLICABLE_PARAMETERS } from "./proposal-service.js";
 
 export interface ParameterProposal {
   parameter: string;
@@ -146,7 +147,7 @@ export async function runOfflineAiAnalysis(
     throw new Error("Nenhuma colônia encontrada no banco. Sincronize primeiro.");
   }
 
-  const [snapshots, events, estimates, lastSync, previousAnalyses] =
+  const [snapshots, events, estimates, lastSync, previousAnalyses, recentProposals] =
     await Promise.all([
       prisma.colonySnapshot.findMany({
         where: { colonyId: colony.id },
@@ -180,6 +181,19 @@ export async function runOfflineAiAnalysis(
           proposals: true,
         },
       }),
+      prisma.policyProposal.findMany({
+        where: {
+          colonyId: colony.id,
+          status: { in: ["APPLIED", "REJECTED", "STANDBY"] },
+        },
+        orderBy: { updatedAt: "desc" },
+        take: 6,
+        select: {
+          parameter: true,
+          suggestedValue: true,
+          status: true,
+        },
+      }),
     ]);
 
   if (snapshots.length === 0) {
@@ -201,6 +215,7 @@ export async function runOfflineAiAnalysis(
     rcl: latest.rcl,
     controllerProgress: latest.controllerProgress,
     energyCapacity: latest.energyCapacity,
+    infrastructure: latest.infrastructure ?? null,
     avgEnergy: Math.round(avgEnergy * 10) / 10,
     avgCpu: Math.round(avgCpu * 100) / 100,
     maxCpu: Math.round(maxCpu * 100) / 100,
@@ -218,6 +233,7 @@ export async function runOfflineAiAnalysis(
       at: a.createdAt.toISOString(),
       diagnosis: a.diagnosis.slice(0, 260),
     })),
+    proposalHistory: recentProposals,
   };
 
   const promptSummary = `Room=${digest.room} RCL=${digest.rcl} Tick=${digest.latestTick} Snaps=${digest.snapshotsAnalyzed} AvgEnergy=${digest.avgEnergy}/${digest.energyCapacity} AvgCPU=${digest.avgCpu}`;
@@ -229,7 +245,7 @@ export async function runOfflineAiAnalysis(
 
   if (requestedMode === "mock") {
     const structured = buildMockDiagnosis(digest);
-    return prisma.aiAnalysis.create({
+    const created = await prisma.aiAnalysis.create({
       data: {
         colonyId: colony.id,
         syncSessionId: lastSync?.id ?? null,
@@ -244,6 +260,23 @@ export async function runOfflineAiAnalysis(
         proposals: structured.proposals as unknown as Prisma.InputJsonValue,
       },
     });
+
+    if (structured.proposals.length > 0) {
+      await prisma.policyProposal.createMany({
+        data: structured.proposals.map((p) => ({
+          aiAnalysisId: created.id,
+          colonyId: colony.id,
+          parameter: p.parameter,
+          currentValue: p.currentValue,
+          suggestedValue: p.suggestedValue,
+          rationale: p.rationale,
+          status: "PENDING",
+          isAutoApplicable: AUTO_APPLICABLE_PARAMETERS.has(p.parameter),
+        })),
+      });
+    }
+
+    return created;
   }
 
   // Modo LIVE: exige chave no .env local e opt-in explícito DEEPSEEK_ENABLED="true"
@@ -340,7 +373,7 @@ export async function runOfflineAiAnalysis(
       throw new Error(`Resposta DeepSeek rejeitada pela validação de schema: ${reason}`);
     }
 
-    return prisma.aiAnalysis.create({
+    const created = await prisma.aiAnalysis.create({
       data: {
         colonyId: colony.id,
         syncSessionId: lastSync?.id ?? null,
@@ -355,6 +388,23 @@ export async function runOfflineAiAnalysis(
         proposals: structured.proposals as unknown as Prisma.InputJsonValue,
       },
     });
+
+    if (structured.proposals.length > 0) {
+      await prisma.policyProposal.createMany({
+        data: structured.proposals.map((p) => ({
+          aiAnalysisId: created.id,
+          colonyId: colony.id,
+          parameter: p.parameter,
+          currentValue: p.currentValue,
+          suggestedValue: p.suggestedValue,
+          rationale: p.rationale,
+          status: "PENDING",
+          isAutoApplicable: AUTO_APPLICABLE_PARAMETERS.has(p.parameter),
+        })),
+      });
+    }
+
+    return created;
   } finally {
     clearTimeout(timeout);
   }

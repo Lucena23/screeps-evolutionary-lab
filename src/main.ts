@@ -5,6 +5,7 @@ import {
   cleanDeadCreepsMemory,
   ensureAksurimMemory,
 } from "./colony/memory-cleaner.js";
+import { resolveActiveBasePolicy } from "./colony/policy-loader.js";
 import { runRoomPlanner } from "./colony/room-planner.js";
 import { countRoomCreeps, runSpawnManager } from "./colony/spawn-manager.js";
 import {
@@ -45,12 +46,15 @@ export function loop(): void {
     }
 
     const hostiles = room.find(FIND_HOSTILE_CREEPS);
-    if (hostiles.length > 0 && Game.time - state.lastHostileAlertTick >= 20) {
-      state.lastHostileAlertTick = Game.time;
-      recordTelemetryEvent(state, room.name, "HOSTILE_DETECTED", {
-        count: hostiles.length,
-        owner: hostiles[0].owner.username,
-      });
+    if (hostiles.length > 0) {
+      state.lastHostileSeenTick = Game.time;
+      if (Game.time - state.lastHostileAlertTick >= 20) {
+        state.lastHostileAlertTick = Game.time;
+        recordTelemetryEvent(state, room.name, "HOSTILE_DETECTED", {
+          count: hostiles.length,
+          owner: hostiles[0].owner.username,
+        });
+      }
     }
 
     // Defesa ativa: Towers + Safe Mode automático sob ameaça real ao Spawn
@@ -63,6 +67,14 @@ export function loop(): void {
       (currentCounts.miner > 0 && currentCounts.hauler > 0);
     const isEmergency = !hasEnergyFlow;
 
+    // Aplica override promovido (RawMemory.segments[2]) com Auto-Rollback de segurança
+    const activeBasePolicy = resolveActiveBasePolicy(
+      basePolicy,
+      state,
+      room.name,
+      isEmergency,
+    );
+
     if (!lowBucketMode && !isEmergency) {
       runRoomPlanner(room, state, constructionSites.length);
     }
@@ -70,7 +82,7 @@ export function loop(): void {
     // Motor Cognitivo B1 (Utility AI) + L1 (Aprendizado Incremental)
     const cognitive = runCognitiveCycle(
       room,
-      basePolicy,
+      activeBasePolicy,
       state,
       currentCounts,
       constructionSites.length,
@@ -105,7 +117,7 @@ export function loop(): void {
       }
 
       if (creep.memory.role === "defender") {
-        runDefenderRole(creep, priorityHostile, policy);
+        runDefenderRole(creep, priorityHostile, policy, state);
         continue;
       }
 
@@ -143,6 +155,17 @@ export function loop(): void {
       const totalCreeps =
         c.harvester + c.upgrader + c.builder + c.miner + c.hauler + c.defender;
 
+      const myStructures = room.find(FIND_MY_STRUCTURES);
+      const extensionsCount = myStructures.filter(
+        (s) => s.structureType === STRUCTURE_EXTENSION,
+      ).length;
+      const towersCount = myStructures.filter(
+        (s) => s.structureType === STRUCTURE_TOWER,
+      ).length;
+      const containersCount = room.find(FIND_STRUCTURES, {
+        filter: (s) => s.structureType === STRUCTURE_CONTAINER,
+      }).length;
+
       flushTelemetrySnapshot(state, {
         schemaVersion: 1,
         streamEpoch: state.streamEpoch,
@@ -158,12 +181,19 @@ export function loop(): void {
         totalCreeps,
         hostileCount: hostiles.length,
         constructionSites: constructionSites.length,
+        infrastructure: {
+          extensions: extensionsCount,
+          containers: containersCount,
+          towers: towersCount,
+          hasStorage: Boolean(room.storage),
+          staticMiningActive: spawnEval.staticMiningActive,
+        },
         cpuUsed: Math.round(Game.cpu.getUsed() * 100) / 100,
         cpuLimit: Game.cpu.limit,
         bucket: Game.cpu.bucket,
-        policyName: basePolicy.name,
-        policyVersion: basePolicy.version,
-        policyKind: basePolicy.kind,
+        policyName: activeBasePolicy.name,
+        policyVersion: activeBasePolicy.version,
+        policyKind: activeBasePolicy.kind,
         activeAction: cognitive.activeAction,
         emergencyMode: spawnEval.emergencyMode,
       });

@@ -166,6 +166,9 @@ export async function ingestTelemetry(
           cpuUsed: snapshot.cpuUsed,
           cpuLimit: snapshot.cpuLimit,
           bucket: snapshot.bucket,
+          infrastructure: snapshot.infrastructure
+            ? asJson(snapshot.infrastructure)
+            : undefined,
           observedAt: data.readAt,
         },
         create: {
@@ -180,6 +183,9 @@ export async function ingestTelemetry(
           cpuUsed: snapshot.cpuUsed,
           cpuLimit: snapshot.cpuLimit,
           bucket: snapshot.bucket,
+          infrastructure: snapshot.infrastructure
+            ? asJson(snapshot.infrastructure)
+            : undefined,
           observedAt: data.readAt,
         },
       });

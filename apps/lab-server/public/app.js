@@ -288,6 +288,62 @@ function renderOverview(data) {
     liveBtn.disabled = true;
   }
 
+  // Fila de Governança de Propostas (PolicyProposal)
+  const proposalsQueueData = data.proposals || [];
+  $("proposals-count").textContent = `${proposalsQueueData.length} propostas`;
+  const proposalsQueueEl = $("proposals-queue");
+  if (proposalsQueueData.length === 0) {
+    proposalsQueueEl.innerHTML = `<div class="empty-state">Nenhuma proposta na fila ainda. Clique em <strong>Gerar Diagnóstico</strong> ou <strong>Consultar DeepSeek</strong> acima para criar propostas governáveis.</div>`;
+  } else {
+    proposalsQueueEl.innerHTML = proposalsQueueData
+      .map((p) => {
+        const appliedTag = p.appliedPolicyVersion
+          ? ` → <code>${escapeHtml(p.appliedPolicyVersion.name)} v${escapeHtml(p.appliedPolicyVersion.version)}</code>`
+          : "";
+        const typeTag = p.isAutoApplicable
+          ? `<code>AUTO-APLICÁVEL</code>`
+          : `<code>BACKLOG ENGENHARIA</code>`;
+
+        let buttonsHtml = "";
+        if (p.status === "PENDING") {
+          buttonsHtml = `
+            ${
+              p.isAutoApplicable
+                ? `<button class="btn-xs btn-approve" data-proposal-id="${escapeHtml(p.id)}" data-action="approve">Aceitar e Aplicar</button>`
+                : ""
+            }
+            <button class="btn-xs btn-standby" data-proposal-id="${escapeHtml(p.id)}" data-action="standby">Deixar em Standby</button>
+            <button class="btn-xs btn-reject" data-proposal-id="${escapeHtml(p.id)}" data-action="reject">Negar</button>
+          `;
+        } else if (p.status === "STANDBY") {
+          buttonsHtml = `
+            ${
+              p.isAutoApplicable
+                ? `<button class="btn-xs btn-approve" data-proposal-id="${escapeHtml(p.id)}" data-action="approve">Ativar Agora</button>`
+                : ""
+            }
+            <button class="btn-xs btn-reject" data-proposal-id="${escapeHtml(p.id)}" data-action="discard">Excluir do Standby</button>
+          `;
+        }
+
+        return `
+          <div class="proposal-card status-${escapeHtml(p.status)}">
+            <div class="proposal-top">
+              <div>
+                <code>${escapeHtml(p.parameter)}</code>
+                ${typeTag}
+                <code>${escapeHtml(p.status)}</code>${appliedTag}
+              </div>
+              <div class="proposal-actions">${buttonsHtml}</div>
+            </div>
+            <div class="proposal-diff">${escapeHtml(p.currentValue)} → ${escapeHtml(p.suggestedValue)}</div>
+            <div class="proposal-rationale">${escapeHtml(p.rationale)}</div>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
   const analyses = data.analyses || [];
   $("analyses-count").textContent = `${analyses.length} análises`;
   const analysesList = $("analyses-list");
@@ -324,6 +380,30 @@ function renderOverview(data) {
         `;
       })
       .join("");
+  }
+}
+
+async function decideProposal(proposalId, action) {
+  try {
+    const res = await fetch("/api/proposals/decide", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ proposalId, action }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    renderOverview(data.overview);
+    const msgMap = {
+      approve: `Proposta APROVADA e promovida para PolicyVersion v${data.result?.policyVersion?.version ?? ""} (${data.result?.dispatchChannel ?? "local"})!`,
+      standby: "Proposta movida para Standby (você pode ativar ou excluir quando quiser).",
+      reject: "Proposta negada e registrada no histórico para o DeepSeek.",
+      discard: "Proposta removida da fila de Standby.",
+    };
+    showBanner(msgMap[action] || "Decisão registrada!", "ok");
+  } catch (err) {
+    showBanner(`Erro ao processar proposta: ${err.message}`, "err");
   }
 }
 
@@ -411,6 +491,11 @@ document.addEventListener("DOMContentLoaded", () => {
   $("btn-sync").addEventListener("click", () => void triggerSync());
   $("btn-analyze-mock").addEventListener("click", () => void triggerAnalysis("mock"));
   $("btn-analyze-live").addEventListener("click", () => void triggerAnalysis("live"));
+  $("proposals-queue").addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-proposal-id]");
+    if (!btn) return;
+    void decideProposal(btn.dataset.proposalId, btn.dataset.action);
+  });
   $("auto-sync-toggle").addEventListener("change", (ev) => {
     if (ev.target.checked) {
       state.autoSyncTimer = setInterval(() => void triggerSync(), 15000);

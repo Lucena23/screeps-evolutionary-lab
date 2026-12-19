@@ -25,9 +25,9 @@
 - [x] **F3.1** Motor `B1` (Utility AI coordenada em `src/cognitive/context.ts` e `utility-b1.ts` com registro explicável de decisões e alternativas em `Decision`, validado ao vivo na sala `W5N8`).
 - [x] **F3.2** Motor `L1` (aprendizado incremental contextual em `src/cognitive/learner-l1.ts` com avaliação de recompensa atrasada em 100 ticks e atualização de `StrategyEstimate`, validado ao vivo com evolução real de `Q` no PostgreSQL).
 - [x] **F3.3** Módulo analítico **DeepSeek interno** no `apps/lab-server` (`src/ai/env-loader.ts`, `deepseek-advisor.ts`, `POST /api/ai/analyze` e aba Consultor DeepSeek com modo `MOCK` validado sobre dados reais de `W5N8` + suporte pronto para API real via `.env` local com validação de schema e controle de custo).
-- [ ] **F3.4** Ciclo evolutivo de políticas no servidor privado (comparação de versões, rollback automático e evidência de melhoria).
+- [x] **F3.4** Ciclo evolutivo de políticas implementado (`PolicyProposal`, `proposal-service.ts`, `policy-loader.ts` com `RawMemory.segments[2]`, ACK `POLICY_PROMOTED` e Auto-Rollback `POLICY_ROLLED_BACK`).
 
 ## Fase 4 — Aplicativo Standalone e Operação Real
 - [x] **F4.1** Launcher standalone fora da IDE criado (`SCREEPS_WORLD_CommandCenter.bat`) para subir PostgreSQL Docker (se parado), iniciar o servidor local e abrir automaticamente o Centro de Comando em `http://127.0.0.1:4310` com duplo clique.
 - [ ] **F4.2** Conectar em modo **somente leitura** na conta real Screeps World (`ScreepsHttpAdapter` e `adapter-factory.ts` implementados e compilados; aguardando autorização explícita e token no `.env` para 1ª leitura real no MMO).
-- [ ] **F4.3** Canal de promoção de políticas/parâmetros autorizados (versionado, idempotente, com rollback) — somente após validação completa no laboratório privado.
+- [x] **F4.3** Canal de promoção de políticas/parâmetros sob governança humana (`Aceitar / Negar / Standby → Ativar ou Excluir` no Centro de Comando, validação de faixas seguras, criação automática de `PolicyVersion` e despacho via `.local-data/policy-command.json` ou `segment 2` no MMO quando autorizado).

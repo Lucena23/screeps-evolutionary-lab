@@ -46,6 +46,15 @@ enum AiAnalysisStatus {
   REJECTED
 }
 
+enum ProposalStatus {
+  PENDING
+  STANDBY
+  APPROVED
+  APPLIED
+  REJECTED
+  DISCARDED
+}
+
 model Colony {
   id          String          @id @default(cuid())
   environment EnvironmentKind @default(PRIVATE)
@@ -60,6 +69,7 @@ model Colony {
   telemetryEvents TelemetryEvent[]
   decisions       Decision[]
   aiAnalyses      AiAnalysis[]
+  policyProposals PolicyProposal[]
 
   @@unique([environment, shard, room])
 }
@@ -99,6 +109,7 @@ model ColonySnapshot {
   cpuLimit           Float?
   bucket             Int?
   memoryBytes        Int?
+  infrastructure     Json?
   observedAt         DateTime @default(now())
   capturedAt         DateTime @default(now())
 
@@ -145,6 +156,7 @@ model PolicyVersion {
   children          PolicyVersion[]    @relation("PolicyLineage")
   decisions         Decision[]
   strategyEstimates StrategyEstimate[]
+  appliedProposals  PolicyProposal[]
 
   @@unique([name, version])
   @@index([status, kind])
@@ -221,8 +233,31 @@ model AiAnalysis {
   proposals        Json?
   createdAt        DateTime         @default(now())
 
-  colony      Colony       @relation(fields: [colonyId], references: [id], onDelete: Cascade)
-  syncSession SyncSession? @relation(fields: [syncSessionId], references: [id], onDelete: SetNull)
+  colony          Colony           @relation(fields: [colonyId], references: [id], onDelete: Cascade)
+  syncSession     SyncSession?     @relation(fields: [syncSessionId], references: [id], onDelete: SetNull)
+  policyProposals PolicyProposal[]
 
   @@index([colonyId, createdAt])
+}
+
+model PolicyProposal {
+  id                     String         @id @default(cuid())
+  aiAnalysisId           String
+  colonyId               String
+  parameter              String
+  currentValue           String
+  suggestedValue         String
+  rationale              String
+  status                 ProposalStatus @default(PENDING)
+  isAutoApplicable       Boolean        @default(true)
+  appliedPolicyVersionId String?
+  decidedAt              DateTime?
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
+
+  aiAnalysis           AiAnalysis     @relation(fields: [aiAnalysisId], references: [id], onDelete: Cascade)
+  colony               Colony         @relation(fields: [colonyId], references: [id], onDelete: Cascade)
+  appliedPolicyVersion PolicyVersion? @relation(fields: [appliedPolicyVersionId], references: [id], onDelete: SetNull)
+
+  @@index([colonyId, status, createdAt])
 }

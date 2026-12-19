@@ -43,7 +43,10 @@ export type TelemetryEventKind =
   | "DECISION_MADE"
   | "EXPERIENCE_EVALUATED"
   | "CONSTRUCTION_PLANNED"
-  | "SAFE_MODE_ACTIVATED";
+  | "SAFE_MODE_ACTIVATED"
+  | "CREEP_RECYCLED"
+  | "POLICY_PROMOTED"
+  | "POLICY_ROLLED_BACK";
 
 export interface TelemetryEventRecord {
   readonly seq: number;
@@ -51,6 +54,14 @@ export interface TelemetryEventRecord {
   readonly room: string;
   readonly kind: TelemetryEventKind;
   readonly payload: Record<string, unknown>;
+}
+
+export interface ColonyInfrastructureSummary {
+  readonly extensions: number;
+  readonly containers: number;
+  readonly towers: number;
+  readonly hasStorage: boolean;
+  readonly staticMiningActive: boolean;
 }
 
 export interface ColonySnapshotPayload {
@@ -68,6 +79,7 @@ export interface ColonySnapshotPayload {
   readonly totalCreeps: number;
   readonly hostileCount: number;
   readonly constructionSites: number;
+  readonly infrastructure: ColonyInfrastructureSummary;
   readonly cpuUsed: number;
   readonly cpuLimit: number;
   readonly bucket: number;
@@ -122,17 +134,28 @@ export interface PendingDecisionState {
   hadEmergency: boolean;
 }
 
+export interface PolicyOverrideState {
+  commandId: string;
+  policyVersion: string;
+  parameters: Partial<ColonyPolicyConfig>;
+  appliedAtTick: number;
+  emergenciesObserved: number;
+}
+
 export interface AksurimMemoryState {
   streamEpoch: number;
   lastSeq: number;
   eventsBuffer: TelemetryEventRecord[];
   lastHostileAlertTick: number;
+  lastHostileSeenTick: number;
   lastBucketAlertTick: number;
   lastSnapshotTick: number;
   activeAction: StrategicActionKey;
   decisionCounter: number;
   pendingDecision: PendingDecisionState | null;
   estimates: Record<string, StrategyEstimateMemory>;
+  policyOverride?: PolicyOverrideState | null;
+  lastAppliedCommandId?: string;
 }
 
 declare global {

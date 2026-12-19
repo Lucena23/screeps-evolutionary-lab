@@ -304,6 +304,92 @@ code {
   font-size: 12px;
 }
 
+.proposals-queue {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.proposal-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.proposal-card.status-STANDBY {
+  border-color: rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.06);
+}
+
+.proposal-card.status-APPLIED {
+  border-color: rgba(34, 197, 94, 0.45);
+  background: rgba(34, 197, 94, 0.06);
+}
+
+.proposal-card.status-REJECTED,
+.proposal-card.status-DISCARDED {
+  opacity: 0.65;
+}
+
+.proposal-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.proposal-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-xs {
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.btn-approve {
+  background: rgba(34, 197, 94, 0.2);
+  border-color: rgba(34, 197, 94, 0.5);
+  color: #86efac;
+}
+
+.btn-standby {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fcd34d;
+}
+
+.btn-reject {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}
+
+.btn-xs:hover {
+  filter: brightness(1.15);
+}
+
+.kind-POLICY_PROMOTED {
+  background: rgba(34, 197, 94, 0.22);
+  color: #86efac;
+}
+
+.kind-POLICY_ROLLED_BACK {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+}
+
 .topbar-left {
   display: flex;
   align-items: center;
@@ -551,7 +637,8 @@ code {
   color: #d8b4fe;
 }
 
-.kind-CONSTRUCTION_PLANNED {
+.kind-CONSTRUCTION_PLANNED,
+.kind-CREEP_RECYCLED {
   background: rgba(20, 184, 166, 0.2);
   color: #5eead4;
 }

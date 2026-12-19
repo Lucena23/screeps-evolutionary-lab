@@ -7,6 +7,7 @@ export function ensureAksurimMemory(): AksurimMemoryState {
       lastSeq: 0,
       eventsBuffer: [],
       lastHostileAlertTick: -1000,
+      lastHostileSeenTick: -1000,
       lastBucketAlertTick: -1000,
       lastSnapshotTick: -1000,
       activeAction: "BALANCED_FLOW",
@@ -29,6 +30,9 @@ export function ensureAksurimMemory(): AksurimMemoryState {
   }
   if (!Memory.aksurim.estimates) {
     Memory.aksurim.estimates = {};
+  }
+  if (typeof Memory.aksurim.lastHostileSeenTick !== "number") {
+    Memory.aksurim.lastHostileSeenTick = -1000;
   }
 
   return Memory.aksurim;

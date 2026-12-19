@@ -37,4 +37,9 @@ Registro aditivo; não alterar entradas antigas. Correções e novas decisões e
 ## 0.3.0 — 18/12/2026 — Preparação documental para GitHub público
 - `README.md` reestruturado em padrão de portfólio público com diagrama da arquitetura, capacidades reais, instruções de execução standalone e posicionamento como laboratório preparatório de Inteligência Artificial Adaptativa e Evolutiva.
 - `docs/integrations/PLANO_DE_CONEXOES.md` sincronizado com os adaptadores reais implementados (`PrivateDbJsonAdapter`, `ScreepsHttpAdapter` e módulo DeepSeek interno com `Knowledge Base`).
-- Auditoria de segurança confirmou ausência de credenciais, `.env` ou `.local-data/` no índice Git.
+- Auditoria de segurança confirmou ausência de credenciais, `.env` ou `.local-data/` no índice Git. Publicação inicial concluída em `origin/main` (`screeps-evolutionary-lab`).
+
+## 0.3.1 — 19/12/2026 — Reciclagem de Defender + Infraestrutura no DeepSeek (Etapa 2)
+- **Reciclagem inteligente (`src/roles/defender.ts`):** quando a sala permanece sem hostis por 150 ticks, o `defender` ocioso retorna ao `Spawn1` e executa `spawn.recycleCreep(creep)` devolvendo sua energia à economia e emitindo `CREEP_RECYCLED`.
+- **Telemetria de infraestrutura (`ColonySnapshot.infrastructure`):** adicionada contagem real de `extensions`, `containers`, `towers`, `hasStorage` e `staticMiningActive` no snapshot do jogo, persistida via migration não destrutiva `add_snapshot_infrastructure` no PostgreSQL e enviada no `digest` do Consultor DeepSeek.
+- **Governança de Propostas + Promoção Automática (`F3.4` / `F4.3`):** criada tabela `PolicyProposal` (migration `20261219141947_add_policy_proposals`), serviço `proposal-service.ts` com validação de faixas seguras, rota `POST /api/proposals/decide` (`approve`/`reject`/`standby`/`discard`), fila interativa na aba **Consultor DeepSeek** e `src/colony/policy-loader.ts` no jogo lendo `RawMemory.segments[2]` com ACK `POLICY_PROMOTED` e Auto-Rollback `POLICY_ROLLED_BACK`. Validado de ponta a ponta (`PENDING → STANDBY → APPLIED`, promovendo `l1-contextual-adaptive v0.2.1`, `dist/main.js` 44.7 KB).
