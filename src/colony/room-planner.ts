@@ -171,9 +171,32 @@ export function runRoomPlanner(
     }
   }
 
-  // Prioridade 2 (RCL 2+): Extensions até o limite do RCL (máx. 10 no MVP para manter base compacta)
+  // Prioridade 1.5 (RCL 4+): garantir o Storage (pulmão de 1M energia) próximo ao Spawn
+  if (rcl >= 4 && !room.storage) {
+    const pendingStorage = room.find(FIND_MY_CONSTRUCTION_SITES, {
+      filter: (s) => s.structureType === STRUCTURE_STORAGE,
+    }).length;
+
+    if (pendingStorage === 0) {
+      const spot = findCheckerboardSpot(room, terrain, spawn.pos, 2, 5);
+      if (spot) {
+        const res = room.createConstructionSite(spot.x, spot.y, STRUCTURE_STORAGE);
+        if (res === OK) {
+          recordTelemetryEvent(state, room.name, "CONSTRUCTION_PLANNED", {
+            structureType: STRUCTURE_STORAGE,
+            x: spot.x,
+            y: spot.y,
+            rcl,
+          });
+          return;
+        }
+      }
+    }
+  }
+
+  // Prioridade 2 (RCL 2+): Extensions até o limite do RCL (máx. 20 até RCL 4)
   const rclLimit = CONTROLLER_STRUCTURES[STRUCTURE_EXTENSION][rcl] ?? 0;
-  const targetExtensions = Math.min(rclLimit, 10);
+  const targetExtensions = Math.min(rclLimit, 20);
   const existingExtensions =
     room.find(FIND_MY_STRUCTURES, {
       filter: (s) => s.structureType === STRUCTURE_EXTENSION,

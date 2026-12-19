@@ -29,5 +29,5 @@
 
 ## Fase 4 — Aplicativo Standalone e Operação Real
 - [x] **F4.1** Launcher standalone fora da IDE criado (`SCREEPS_WORLD_CommandCenter.bat`) para subir PostgreSQL Docker (se parado), iniciar o servidor local e abrir automaticamente o Centro de Comando em `http://127.0.0.1:4310` com duplo clique.
-- [ ] **F4.2** Conectar em modo **somente leitura** na conta real Screeps World (apenas com autorização explícita) para ler histórico offline e gerar diagnósticos.
+- [ ] **F4.2** Conectar em modo **somente leitura** na conta real Screeps World (`ScreepsHttpAdapter` e `adapter-factory.ts` implementados e compilados; aguardando autorização explícita e token no `.env` para 1ª leitura real no MMO).
 - [ ] **F4.3** Canal de promoção de políticas/parâmetros autorizados (versionado, idempotente, com rollback) — somente após validação completa no laboratório privado.

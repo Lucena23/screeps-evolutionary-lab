@@ -3,14 +3,11 @@ import http from "node:http";
 import path from "node:path";
 import { runOfflineAiAnalysis } from "../ai/deepseek-advisor.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
+import { createTelemetryAdapterFromEnv } from "../telemetry/adapter-factory.js";
 import { ingestTelemetry } from "../telemetry/ingest-service.js";
-import { PrivateDbJsonAdapter } from "../telemetry/private-db-adapter.js";
 
 const DEFAULT_HOST = "127.0.0.1";
 const DEFAULT_PORT = 4310;
-const DEFAULT_PRIVATE_DB_PATH =
-  "F:\\SteamLibrary\\steamapps\\common\\Screeps\\server\\db.json";
-const DEFAULT_USERNAME = "AksurimLab";
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -191,16 +188,7 @@ async function buildOverview(prisma: PrismaClient) {
 }
 
 export function createLabHttpServer(prisma: PrismaClient): http.Server {
-  const dbJsonPath =
-    process.env.SCREEPS_PRIVATE_DB_PATH?.trim() || DEFAULT_PRIVATE_DB_PATH;
-  const username =
-    process.env.SCREEPS_PRIVATE_USERNAME?.trim() || DEFAULT_USERNAME;
-
-  const adapter = new PrivateDbJsonAdapter({
-    dbJsonPath,
-    username,
-    shard: "private-local",
-  });
+  const adapter = createTelemetryAdapterFromEnv();
 
   return http.createServer(async (req, res) => {
     const method = req.method ?? "GET";

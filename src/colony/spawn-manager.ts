@@ -64,7 +64,8 @@ function findUnassignedContainerSource(
       if (
         c.memory.role === "miner" &&
         c.memory.homeRoom === room.name &&
-        c.memory.sourceId === source.id
+        c.memory.sourceId === source.id &&
+        (c.ticksToLive === undefined || c.ticksToLive >= 50)
       ) {
         hasMiner = true;
         break;

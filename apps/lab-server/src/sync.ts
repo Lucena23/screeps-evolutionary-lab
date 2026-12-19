@@ -1,22 +1,11 @@
+import { loadLocalEnv } from "./ai/env-loader.js";
 import { createPrismaClient } from "./db/prisma.js";
+import { createTelemetryAdapterFromEnv } from "./telemetry/adapter-factory.js";
 import { ingestTelemetry } from "./telemetry/ingest-service.js";
-import { PrivateDbJsonAdapter } from "./telemetry/private-db-adapter.js";
-
-const DEFAULT_PRIVATE_DB_PATH =
-  "F:\\SteamLibrary\\steamapps\\common\\Screeps\\server\\db.json";
-const DEFAULT_USERNAME = "AksurimLab";
 
 async function main(): Promise<void> {
-  const dbJsonPath =
-    process.env.SCREEPS_PRIVATE_DB_PATH?.trim() || DEFAULT_PRIVATE_DB_PATH;
-  const username =
-    process.env.SCREEPS_PRIVATE_USERNAME?.trim() || DEFAULT_USERNAME;
-
-  const adapter = new PrivateDbJsonAdapter({
-    dbJsonPath,
-    username,
-    shard: "private-local",
-  });
+  loadLocalEnv();
+  const adapter = createTelemetryAdapterFromEnv();
 
   const prisma = createPrismaClient();
   try {
