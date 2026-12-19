@@ -327,7 +327,7 @@ export async function runOfflineAiAnalysis(
       body: JSON.stringify({
         model,
         temperature: 0.2,
-        max_tokens: 900,
+        max_tokens: 1600,
         response_format: { type: "json_object" },
         messages: [
           {
@@ -359,10 +359,14 @@ export async function runOfflineAiAnalysis(
     }
 
     const body = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
+      choices?: Array<{
+        finish_reason?: string;
+        message?: { content?: string };
+      }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
 
+    const finishReason = body.choices?.[0]?.finish_reason ?? "";
     const content = body.choices?.[0]?.message?.content ?? "";
     const inputTokens = body.usage?.prompt_tokens ?? 0;
     const outputTokens = body.usage?.completion_tokens ?? 0;
@@ -370,6 +374,27 @@ export async function runOfflineAiAnalysis(
     const estimatedCostUsd =
       Math.round(((inputTokens * 0.27 + outputTokens * 1.1) / 1_000_000) * 1_000_000) /
       1_000_000;
+
+    if (finishReason === "length") {
+      await prisma.aiAnalysis.create({
+        data: {
+          colonyId: colony.id,
+          syncSessionId: lastSync?.id ?? null,
+          provider: "deepseek",
+          model,
+          promptSummary,
+          inputTokens,
+          outputTokens,
+          estimatedCostUsd,
+          status: "REJECTED",
+          diagnosis:
+            "Resposta truncada por limite de tokens (finish_reason=length). Tente novamente.",
+        },
+      });
+      throw new Error(
+        "Resposta DeepSeek truncada por limite de tokens (finish_reason=length). Tente novamente.",
+      );
+    }
 
     let structured: AdvisorStructuredOutput;
     try {
