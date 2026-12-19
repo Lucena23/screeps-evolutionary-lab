@@ -9,8 +9,28 @@ export function ensureAksurimMemory(): AksurimMemoryState {
       lastHostileAlertTick: -1000,
       lastBucketAlertTick: -1000,
       lastSnapshotTick: -1000,
+      activeAction: "BALANCED_FLOW",
+      decisionCounter: 0,
+      pendingDecision: null,
+      estimates: {},
     };
+    return Memory.aksurim;
   }
+
+  // Migração segura de memória v0.1 (B0) -> v0.2 (L1) sem reiniciar a colônia
+  if (!Memory.aksurim.activeAction) {
+    Memory.aksurim.activeAction = "BALANCED_FLOW";
+  }
+  if (typeof Memory.aksurim.decisionCounter !== "number") {
+    Memory.aksurim.decisionCounter = 0;
+  }
+  if (Memory.aksurim.pendingDecision === undefined) {
+    Memory.aksurim.pendingDecision = null;
+  }
+  if (!Memory.aksurim.estimates) {
+    Memory.aksurim.estimates = {};
+  }
+
   return Memory.aksurim;
 }
 

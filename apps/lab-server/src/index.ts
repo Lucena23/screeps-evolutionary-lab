@@ -1,7 +1,9 @@
+import { loadLocalEnv } from "./ai/env-loader.js";
 import { createLabHttpServer, getServerAddress } from "./api/server.js";
 import { createPrismaClient } from "./db/prisma.js";
 
 async function main(): Promise<void> {
+  loadLocalEnv();
   const prisma = createPrismaClient();
   await prisma.$queryRaw`SELECT 1`;
 

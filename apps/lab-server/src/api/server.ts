@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { runOfflineAiAnalysis } from "../ai/deepseek-advisor.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { ingestTelemetry } from "../telemetry/ingest-service.js";
 import { PrivateDbJsonAdapter } from "../telemetry/private-db-adapter.js";
@@ -19,6 +20,26 @@ const MIME_TYPES: Record<string, string> = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
 };
+
+function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      if (chunks.length === 0) {
+        resolve({});
+        return;
+      }
+      try {
+        const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        resolve(typeof parsed === "object" && parsed !== null ? parsed : {});
+      } catch {
+        resolve({});
+      }
+    });
+    req.on("error", () => resolve({}));
+  });
+}
 
 function sendJson(
   res: http.ServerResponse,
@@ -75,6 +96,8 @@ async function buildOverview(prisma: PrismaClient) {
     policies,
     syncSessions,
     events,
+    decisions,
+    strategyEstimates,
     analyses,
     counts,
   ] = await Promise.all([
@@ -92,6 +115,25 @@ async function buildOverview(prisma: PrismaClient) {
     prisma.telemetryEvent.findMany({
       orderBy: [{ tick: "desc" }, { seq: "desc" }],
       take: 50,
+    }),
+    prisma.decision.findMany({
+      orderBy: { tick: "desc" },
+      take: 25,
+      include: {
+        experience: true,
+        policyVersion: {
+          select: { name: true, version: true, kind: true },
+        },
+      },
+    }),
+    prisma.strategyEstimate.findMany({
+      orderBy: [{ meanValue: "desc" }, { samples: "desc" }],
+      take: 40,
+      include: {
+        policyVersion: {
+          select: { name: true, version: true },
+        },
+      },
     }),
     prisma.aiAnalysis.findMany({
       orderBy: { createdAt: "desc" },
@@ -130,6 +172,8 @@ async function buildOverview(prisma: PrismaClient) {
     syncSessions,
     events,
     policies,
+    decisions,
+    strategyEstimates,
     analyses,
     totals: {
       colonies: counts[0],
@@ -187,6 +231,19 @@ export function createLabHttpServer(prisma: PrismaClient): http.Server {
         sendJson(res, 200, {
           ok: true,
           summary,
+          overview,
+        });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/ai/analyze") {
+        const body = await readJsonBody(req);
+        const mode = body.mode === "live" ? "live" : "mock";
+        const analysis = await runOfflineAiAnalysis(prisma, { mode });
+        const overview = await buildOverview(prisma);
+        sendJson(res, 200, {
+          ok: true,
+          analysis,
           overview,
         });
         return;

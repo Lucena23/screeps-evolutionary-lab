@@ -2,10 +2,20 @@ export type CreepRole = "harvester" | "upgrader" | "builder";
 
 export type WorkerBodyProfile = "BALANCED" | "WORK_HEAVY" | "CARRY_HEAVY";
 
+export type PolicyKind = "B0_BASELINE" | "B1_UTILITY" | "L1_ADAPTIVE";
+
+export type StrategicActionKey =
+  | "BALANCED_FLOW"
+  | "BOOST_UPGRADE"
+  | "STABILIZE_ECONOMY"
+  | "ACCELERATE_BUILD";
+
 export interface ColonyPolicyConfig {
   readonly name: string;
   readonly version: string;
-  readonly kind: "B0_BASELINE";
+  readonly kind: PolicyKind;
+  readonly parentName?: string;
+  readonly parentVersion?: string;
   readonly targetHarvestersPerSource: number;
   readonly targetUpgraders: number;
   readonly targetBuilders: number;
@@ -23,14 +33,16 @@ export type TelemetryEventKind =
   | "EMERGENCY_RECOVERY"
   | "HOSTILE_DETECTED"
   | "CONTROLLER_EMERGENCY"
-  | "LOW_BUCKET_MODE";
+  | "LOW_BUCKET_MODE"
+  | "DECISION_MADE"
+  | "EXPERIENCE_EVALUATED";
 
 export interface TelemetryEventRecord {
   readonly seq: number;
   readonly tick: number;
   readonly room: string;
   readonly kind: TelemetryEventKind;
-  readonly payload: Record<string, string | number | boolean>;
+  readonly payload: Record<string, unknown>;
 }
 
 export interface ColonySnapshotPayload {
@@ -53,6 +65,8 @@ export interface ColonySnapshotPayload {
   readonly bucket: number;
   readonly policyName: string;
   readonly policyVersion: string;
+  readonly policyKind: PolicyKind;
+  readonly activeAction: StrategicActionKey;
   readonly emergencyMode: boolean;
 }
 
@@ -64,10 +78,40 @@ export interface TelemetryEventsEnvelope {
   readonly events: TelemetryEventRecord[];
 }
 
-export interface AksurimCreepMemory {
-  role: CreepRole;
-  working: boolean;
-  homeRoom: string;
+export interface ColonyContextSnapshot {
+  readonly contextKey: string;
+  readonly rcl: number;
+  readonly energyRatio: number;
+  readonly creepCount: number;
+  readonly constructionSites: number;
+  readonly emergencyMode: boolean;
+}
+
+export interface ActionAlternativeScore {
+  readonly actionKey: StrategicActionKey;
+  readonly utilityScore: number;
+  readonly learnedValue: number;
+  readonly finalScore: number;
+  readonly samples: number;
+}
+
+export interface StrategyEstimateMemory {
+  samples: number;
+  meanValue: number;
+  lastUpdatedTick: number;
+}
+
+export interface PendingDecisionState {
+  externalDecisionId: string;
+  tick: number;
+  evaluateAtTick: number;
+  room: string;
+  contextKey: string;
+  actionKey: StrategicActionKey;
+  baselineControllerProgress: number;
+  baselineEnergyAvailable: number;
+  baselineCreepCount: number;
+  hadEmergency: boolean;
 }
 
 export interface AksurimMemoryState {
@@ -77,6 +121,10 @@ export interface AksurimMemoryState {
   lastHostileAlertTick: number;
   lastBucketAlertTick: number;
   lastSnapshotTick: number;
+  activeAction: StrategicActionKey;
+  decisionCounter: number;
+  pendingDecision: PendingDecisionState | null;
+  estimates: Record<string, StrategyEstimateMemory>;
 }
 
 declare global {

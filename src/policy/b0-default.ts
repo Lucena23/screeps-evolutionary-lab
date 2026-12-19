@@ -1,9 +1,7 @@
 import type { ColonyPolicyConfig } from "./types.js";
 
 /**
- * Política inicial B0 derivada do estudo de condutas Screeps (v1).
- * Todos os parâmetros aqui são os "genes" iniciais que B1/L1 e o motor evolutivo
- * poderão ajustar dentro das faixas seguras documentadas em ESTUDO_CONDUTAS_SCREEPS_V1.md.
+ * Política baseline fixa B0 (v0.1.0), derivada do estudo de condutas Screeps.
  */
 export const B0_DEFAULT_POLICY: ColonyPolicyConfig = {
   name: "b0-survival-baseline",
@@ -19,4 +17,17 @@ export const B0_DEFAULT_POLICY: ColonyPolicyConfig = {
   snapshotIntervalTicks: 20,
   controllerEmergencyTicks: 3000,
   lowBucketThreshold: 2000,
+};
+
+/**
+ * Política adaptativa L1 (v0.2.0): herda os limites de sobrevivência de B0
+ * e combina Utility AI (B1) com estimativa incremental de recompensa (L1).
+ */
+export const L1_ADAPTIVE_POLICY: ColonyPolicyConfig = {
+  ...B0_DEFAULT_POLICY,
+  name: "l1-contextual-adaptive",
+  version: "0.2.0",
+  kind: "L1_ADAPTIVE",
+  parentName: B0_DEFAULT_POLICY.name,
+  parentVersion: B0_DEFAULT_POLICY.version,
 };

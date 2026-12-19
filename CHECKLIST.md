@@ -22,9 +22,9 @@
 - [x] **F2.4** API local (`apps/lab-server/src/api/server.ts`) + Centro de Comando visual (`apps/lab-server/public/`) em `http://127.0.0.1:4310` com 4 abas (Cockpit, Histórico Offline, Cérebro Evolutivo, Consultor DeepSeek), gráficos SVG reais de Energia/CPU e botão funcional `Sincronizar Agora` (`POST /api/sync` validado até o tick `8007`, 24 eventos persistidos, 0 lacunas).
 
 ## Fase 3 — Inteligência Adaptativa, Evolutiva e Módulo DeepSeek Interno
-- [ ] **F3.1** Motor `B1` (Utility AI coordenada com árbitro de recursos e registro de decisões/alternativas).
-- [ ] **F3.2** Motor `L1` (aprendizado incremental contextual com avaliação de recompensa atrasada e atualização de `StrategyEstimate`).
-- [ ] **F3.3** Módulo analítico **DeepSeek interno** no `apps/lab-server` (mock primeiro, depois integração real com chave em `.env`, schema validado e controle de custo) para diagnosticar histórico offline e sugerir evoluções de `PolicyVersion`.
+- [x] **F3.1** Motor `B1` (Utility AI coordenada em `src/cognitive/context.ts` e `utility-b1.ts` com registro explicável de decisões e alternativas em `Decision`, validado ao vivo na sala `W5N8`).
+- [x] **F3.2** Motor `L1` (aprendizado incremental contextual em `src/cognitive/learner-l1.ts` com avaliação de recompensa atrasada em 100 ticks e atualização de `StrategyEstimate`, validado ao vivo com evolução real de `Q` no PostgreSQL).
+- [x] **F3.3** Módulo analítico **DeepSeek interno** no `apps/lab-server` (`src/ai/env-loader.ts`, `deepseek-advisor.ts`, `POST /api/ai/analyze` e aba Consultor DeepSeek com modo `MOCK` validado sobre dados reais de `W5N8` + suporte pronto para API real via `.env` local com validação de schema e controle de custo).
 - [ ] **F3.4** Ciclo evolutivo de políticas no servidor privado (comparação de versões, rollback automático e evidência de melhoria).
 
 ## Fase 4 — Aplicativo Standalone e Operação Real

@@ -81,6 +81,22 @@ function renderLineChart(containerId, points, valueKey, color, suffix = "") {
   `;
 }
 
+function formatPayloadValue(key, val) {
+  if (val === null || val === undefined) return "--";
+  if (key === "alternatives" && Array.isArray(val)) {
+    return val
+      .map((a) => `${a.actionKey}(${Number(a.finalScore ?? 0).toFixed(2)})`)
+      .join(", ");
+  }
+  if (key === "context" && typeof val === "object") {
+    return `RCL${val.rcl ?? "?"} E=${Math.round((val.energyRatio ?? 0) * 100)}% creeps=${val.creepCount ?? "?"}`;
+  }
+  if (typeof val === "object") {
+    return JSON.stringify(val);
+  }
+  return String(val);
+}
+
 function renderEvents(containerId, events) {
   const container = $(containerId);
   if (!events || events.length === 0) {
@@ -91,7 +107,8 @@ function renderEvents(containerId, events) {
   container.innerHTML = events
     .map((ev) => {
       const payloadText = Object.entries(ev.payload || {})
-        .map(([k, v]) => `${k}=${v}`)
+        .filter(([k]) => k !== "externalDecisionId" && k !== "policyName")
+        .map(([k, v]) => `${k}=${formatPayloadValue(k, v)}`)
         .join(" · ");
       return `
         <div class="event-row">
@@ -122,7 +139,7 @@ function renderOverview(data) {
     ? `Último snapshot observado em ${formatDate(snap.observedAt)} (Tick ${snap.tick})`
     : "Clique em Sincronizar Agora para ler os dados do servidor privado.";
 
-  $("totals-mini").textContent = `Banco: ${data.totals.snapshots} snapshots · ${data.totals.events} eventos · ${data.totals.policies} políticas`;
+  $("totals-mini").textContent = `Banco: ${data.totals.snapshots} snaps · ${data.totals.events} ev · ${data.totals.decisions} dec · ${data.totals.strategyEstimates} est`;
 
   // KPIs
   $("kpi-tick").textContent = snap ? `#${snap.tick}` : "--";
@@ -203,14 +220,138 @@ function renderOverview(data) {
       .join("");
   }
 
-  // DeepSeek status
-  const dsBadge = $("deepseek-badge");
-  if (data.deepseekEnabled && data.deepseekConfigured) {
-    dsBadge.textContent = "Ativo (Backend)";
-  } else if (data.deepseekConfigured) {
-    dsBadge.textContent = "Chave detectada · Modo seguro (desligado)";
+  // Memória de Aprendizado (StrategyEstimate)
+  const estimates = data.strategyEstimates || [];
+  $("estimates-count").textContent = `${estimates.length} estimativas`;
+  const estimatesBody = $("estimates-body");
+  if (estimates.length === 0) {
+    estimatesBody.innerHTML = `<tr><td colspan="5">Aguardando primeiras avaliações de 100 ticks do motor L1. Copie o novo dist/main.js para o servidor privado e sincronize!</td></tr>`;
   } else {
-    dsBadge.textContent = "Desligado (Fase 3.3)";
+    estimatesBody.innerHTML = estimates
+      .map((e) => {
+        const cls = Number(e.meanValue) >= 0 ? "val-pos" : "val-neg";
+        return `
+          <tr>
+            <td><code>${escapeHtml(e.contextKey)}</code></td>
+            <td><code>${escapeHtml(e.actionKey)}</code></td>
+            <td>${escapeHtml(e.samples)}</td>
+            <td class="${cls}">${Number(e.meanValue).toFixed(3)}</td>
+            <td>${escapeHtml(e.lastUpdatedTick ?? "--")}</td>
+          </tr>
+        `;
+      })
+      .join("");
+  }
+
+  // Auditoria de Decisões & Recompensas (Decision + Experience)
+  const decisions = data.decisions || [];
+  $("decisions-count").textContent = `${decisions.length} decisões`;
+  const decisionsBody = $("decisions-body");
+  if (decisions.length === 0) {
+    decisionsBody.innerHTML = `<tr><td colspan="6">Nenhuma decisão B1/L1 ingerida ainda.</td></tr>`;
+  } else {
+    decisionsBody.innerHTML = decisions
+      .map((d) => {
+        const exp = d.experience;
+        const rewardCell =
+          exp && exp.status === "EVALUATED" && exp.reward != null
+            ? `<span class="${Number(exp.reward) >= 0 ? "val-pos" : "val-neg"}">${Number(exp.reward).toFixed(3)}</span>`
+            : `<code>${escapeHtml(exp?.status ?? "PENDING")}</code>`;
+        const exploreBadge = d.wasExploratory
+          ? `<span class="tag-explore">EXPLORAÇÃO</span>`
+          : "";
+        return `
+          <tr>
+            <td><code>#${escapeHtml(d.tick)}</code></td>
+            <td><code>${escapeHtml(d.contextKey)}</code></td>
+            <td><code>${escapeHtml(d.actionKey)}</code>${exploreBadge}</td>
+            <td>${d.score != null ? Number(d.score).toFixed(3) : "--"}</td>
+            <td>${rewardCell}</td>
+            <td>${escapeHtml(d.reason ?? "--")}</td>
+          </tr>
+        `;
+      })
+      .join("");
+  }
+
+  // DeepSeek status + histórico AiAnalysis
+  const dsBadge = $("deepseek-badge");
+  const liveBtn = $("btn-analyze-live");
+  if (data.deepseekEnabled && data.deepseekConfigured) {
+    dsBadge.textContent = "API Real Ativa (Backend)";
+    liveBtn.disabled = false;
+  } else if (data.deepseekConfigured) {
+    dsBadge.textContent = "Chave no .env · Defina DEEPSEEK_ENABLED=true";
+    liveBtn.disabled = true;
+  } else {
+    dsBadge.textContent = "Modo Mock Seguro (configure .env para API real)";
+    liveBtn.disabled = true;
+  }
+
+  const analyses = data.analyses || [];
+  $("analyses-count").textContent = `${analyses.length} análises`;
+  const analysesList = $("analyses-list");
+  if (analyses.length === 0) {
+    analysesList.innerHTML = `<div class="empty-state">Nenhuma análise registrada ainda. Clique em <strong>Gerar Diagnóstico (Mock Gratuito)</strong> acima para testar com os dados reais da sua sala!</div>`;
+  } else {
+    analysesList.innerHTML = analyses
+      .map((a) => {
+        const proposals = Array.isArray(a.proposals) ? a.proposals : [];
+        const proposalsHtml =
+          proposals.length > 0
+            ? `<div class="proposals-grid">${proposals
+                .map(
+                  (p) => `
+                  <div class="proposal-item">
+                    <div><code>${escapeHtml(p.parameter)}</code></div>
+                    <div class="proposal-diff">${escapeHtml(p.currentValue)} → ${escapeHtml(p.suggestedValue)}</div>
+                    <div class="proposal-rationale">${escapeHtml(p.rationale)}</div>
+                  </div>
+                `,
+                )
+                .join("")}</div>`
+            : "";
+
+        return `
+          <div class="analysis-card">
+            <div class="analysis-meta">
+              <div><code>${escapeHtml(a.status)}</code> · Modelo: <code>${escapeHtml(a.model)}</code> · ${escapeHtml(formatDate(a.createdAt))}</div>
+              <div>Tokens: ${escapeHtml(a.inputTokens)} in / ${escapeHtml(a.outputTokens)} out · Custo est.: $${Number(a.estimatedCostUsd ?? 0).toFixed(6)}</div>
+            </div>
+            <p class="analysis-diagnosis">${escapeHtml(a.diagnosis)}</p>
+            ${proposalsHtml}
+          </div>
+        `;
+      })
+      .join("");
+  }
+}
+
+async function triggerAnalysis(mode) {
+  const btn = mode === "live" ? $("btn-analyze-live") : $("btn-analyze-mock");
+  const originalText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = mode === "live" ? "Consultando DeepSeek..." : "Analisando banco...";
+  try {
+    const res = await fetch("/api/ai/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    renderOverview(data.overview);
+    showBanner(
+      `Diagnóstico (${data.analysis.status}) gerado e salvo no PostgreSQL!`,
+      "ok",
+    );
+  } catch (err) {
+    showBanner(`Erro na análise IA: ${err.message}`, "err");
+  } finally {
+    btn.textContent = originalText;
+    if (mode === "mock") btn.disabled = false;
   }
 }
 
@@ -268,6 +409,8 @@ function setupTabs() {
 document.addEventListener("DOMContentLoaded", () => {
   setupTabs();
   $("btn-sync").addEventListener("click", () => void triggerSync());
+  $("btn-analyze-mock").addEventListener("click", () => void triggerAnalysis("mock"));
+  $("btn-analyze-live").addEventListener("click", () => void triggerAnalysis("live"));
   $("auto-sync-toggle").addEventListener("change", (ev) => {
     if (ev.target.checked) {
       state.autoSyncTimer = setInterval(() => void triggerSync(), 15000);

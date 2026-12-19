@@ -18,7 +18,7 @@ export function recordTelemetryEvent(
   state: AksurimMemoryState,
   room: string,
   kind: TelemetryEventKind,
-  payload: Record<string, string | number | boolean>,
+  payload: Record<string, unknown>,
 ): void {
   state.lastSeq += 1;
   state.eventsBuffer.push({

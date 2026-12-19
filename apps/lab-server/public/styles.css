@@ -40,7 +40,8 @@ code {
 .app-shell {
   display: grid;
   grid-template-columns: 250px 1fr;
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
 }
 
 .sidebar {
@@ -50,6 +51,8 @@ code {
   display: flex;
   flex-direction: column;
   gap: 24px;
+  height: 100vh;
+  overflow-y: auto;
 }
 
 .brand {
@@ -148,11 +151,12 @@ code {
 }
 
 .main {
-  padding: 24px 28px;
+  padding: 20px 26px 0;
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  max-width: 1380px;
+  gap: 14px;
+  height: 100vh;
+  overflow: hidden;
 }
 
 .topbar {
@@ -161,6 +165,143 @@ code {
   align-items: center;
   gap: 16px;
   flex-wrap: wrap;
+  flex-shrink: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.content-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 24px;
+  padding-right: 4px;
+}
+
+.console-scroll {
+  overflow-y: auto;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 8px;
+  background: #0c1220;
+  padding: 8px;
+}
+
+.console-xs { max-height: 160px; }
+.console-sm { max-height: 230px; }
+.console-md { max-height: 290px; }
+.console-lg { max-height: 410px; }
+
+.console-scroll::-webkit-scrollbar,
+.content-scroll::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.console-scroll::-webkit-scrollbar-track,
+.content-scroll::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.6);
+  border-radius: 999px;
+}
+
+.console-scroll::-webkit-scrollbar-thumb,
+.content-scroll::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 999px;
+}
+
+.console-scroll::-webkit-scrollbar-thumb:hover,
+.content-scroll::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
+
+.console-scroll table thead th {
+  position: sticky;
+  top: 0;
+  background: #101829;
+  z-index: 1;
+}
+
+.btn-secondary {
+  background: rgba(56, 189, 248, 0.12);
+  color: #bae6fd;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 8px;
+  padding: 9px 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-secondary:hover {
+  background: rgba(56, 189, 248, 0.2);
+}
+
+.btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.advisor-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.analyses-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.analysis-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.analysis-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.analysis-diagnosis {
+  margin: 0;
+  color: var(--text);
+  font-size: 13.5px;
+}
+
+.proposals-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 8px;
+}
+
+.proposal-item {
+  background: rgba(56, 189, 248, 0.06);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  border-radius: 8px;
+  padding: 10px;
+  font-size: 12.5px;
+}
+
+.proposal-diff {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: #7dd3fc;
+  margin: 4px 0;
+}
+
+.proposal-rationale {
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .topbar-left {
@@ -397,6 +538,37 @@ code {
 .kind-LOW_BUCKET_MODE {
   background: rgba(245, 158, 11, 0.16);
   color: #fcd34d;
+}
+
+.kind-DECISION_MADE {
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+
+.kind-EXPERIENCE_EVALUATED {
+  background: rgba(168, 85, 247, 0.2);
+  color: #d8b4fe;
+}
+
+.tag-explore {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+  font-size: 10.5px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  margin-left: 6px;
+}
+
+.val-pos {
+  color: #86efac;
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
+.val-neg {
+  color: #fca5a5;
+  font-family: var(--font-mono);
+  font-weight: 700;
 }
 
 .event-payload {

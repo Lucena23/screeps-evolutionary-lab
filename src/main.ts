@@ -1,9 +1,10 @@
-import { B0_DEFAULT_POLICY } from "./policy/b0-default.js";
+import { L1_ADAPTIVE_POLICY } from "./policy/b0-default.js";
+import { runCognitiveCycle } from "./cognitive/learner-l1.js";
 import {
   cleanDeadCreepsMemory,
   ensureAksurimMemory,
 } from "./colony/memory-cleaner.js";
-import { runSpawnManager } from "./colony/spawn-manager.js";
+import { countRoomCreeps, runSpawnManager } from "./colony/spawn-manager.js";
 import {
   activateTelemetrySegments,
   flushTelemetryEvents,
@@ -43,18 +44,18 @@ function runRoomTowers(room: Room, hostiles: Creep[]): void {
 }
 
 export function loop(): void {
-  const policy = B0_DEFAULT_POLICY;
+  const basePolicy = L1_ADAPTIVE_POLICY;
   const state = ensureAksurimMemory();
 
   cleanDeadCreepsMemory();
   activateTelemetrySegments();
 
-  const lowBucketMode = Game.cpu.bucket < policy.lowBucketThreshold;
+  const lowBucketMode = Game.cpu.bucket < basePolicy.lowBucketThreshold;
   if (lowBucketMode && Game.time - state.lastBucketAlertTick >= 50) {
     state.lastBucketAlertTick = Game.time;
     recordTelemetryEvent(state, "GLOBAL", "LOW_BUCKET_MODE", {
       bucket: Game.cpu.bucket,
-      threshold: policy.lowBucketThreshold,
+      threshold: basePolicy.lowBucketThreshold,
     });
   }
 
@@ -77,6 +78,20 @@ export function loop(): void {
     runRoomTowers(room, hostiles);
 
     const constructionSites = room.find(FIND_CONSTRUCTION_SITES);
+    const currentCounts = countRoomCreeps(room.name);
+    const isEmergency = currentCounts.harvester === 0;
+
+    // Motor Cognitivo B1 (Utility AI) + L1 (Aprendizado Incremental)
+    const cognitive = runCognitiveCycle(
+      room,
+      basePolicy,
+      state,
+      currentCounts,
+      constructionSites.length,
+      isEmergency,
+    );
+    const policy = cognitive.effectivePolicy;
+
     const needsRepair =
       findCriticalRepairTarget(room, policy.repairThresholdRatio) !== null;
 
@@ -121,7 +136,6 @@ export function loop(): void {
       }
     }
 
-    // Telemetria compacta em RawMemory (pula snapshot extra se bucket estiver crítico)
     const shouldWriteSnapshot =
       !lowBucketMode &&
       Game.time - state.lastSnapshotTick >= policy.snapshotIntervalTicks;
@@ -150,8 +164,10 @@ export function loop(): void {
         cpuUsed: Math.round(Game.cpu.getUsed() * 100) / 100,
         cpuLimit: Game.cpu.limit,
         bucket: Game.cpu.bucket,
-        policyName: policy.name,
-        policyVersion: policy.version,
+        policyName: basePolicy.name,
+        policyVersion: basePolicy.version,
+        policyKind: basePolicy.kind,
+        activeAction: cognitive.activeAction,
         emergencyMode: spawnEval.emergencyMode,
       });
 
@@ -160,7 +176,7 @@ export function loop(): void {
 
     if (Game.time % 25 === 0) {
       console.log(
-        `[SCREEPS_WORLD] Tick=${Game.time} Room=${room.name} RCL=${controller.level} Energy=${room.energyAvailable}/${room.energyCapacityAvailable} Creeps(H:${spawnEval.creepCounts.harvester} U:${spawnEval.creepCounts.upgrader} B:${spawnEval.creepCounts.builder}) CPU=${Game.cpu.getUsed().toFixed(2)}`,
+        `[SCREEPS_WORLD] Tick=${Game.time} Room=${room.name} RCL=${controller.level} Action=${cognitive.activeAction} Energy=${room.energyAvailable}/${room.energyCapacityAvailable} Creeps(H:${spawnEval.creepCounts.harvester} U:${spawnEval.creepCounts.upgrader} B:${spawnEval.creepCounts.builder}) CPU=${Game.cpu.getUsed().toFixed(2)}`,
       );
     }
   }

@@ -24,6 +24,8 @@ export interface RawSnapshotPayload {
   bucket: number;
   policyName: string;
   policyVersion: string;
+  policyKind?: string;
+  activeAction?: string;
   emergencyMode: boolean;
 }
 
@@ -32,7 +34,7 @@ export interface RawTelemetryEvent {
   tick: number;
   room: string;
   kind: string;
-  payload: Record<string, string | number | boolean>;
+  payload: Record<string, unknown>;
 }
 
 export interface RawEventsEnvelope {
