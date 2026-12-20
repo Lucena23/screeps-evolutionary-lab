@@ -222,6 +222,41 @@ function renderOverview(data) {
       .join("");
   }
 
+  // Placar Científico A/B
+  const cmp = data.policyComparison;
+  const abBadge = $("ab-verdict-badge");
+  const abReason = $("ab-reason");
+  const abBody = $("ab-scorecards-body");
+  if (cmp && abBadge && abReason && abBody) {
+    abBadge.textContent = cmp.verdictLabel || "Aguardando dados";
+    abBadge.className = `card-tag ab-verdict-${String(cmp.verdict || "INSUFFICIENT_DATA").toLowerCase()}`;
+    abReason.textContent = cmp.reason || "";
+    const cards = cmp.scorecards || [];
+    if (cards.length === 0) {
+      abBody.innerHTML = `<tr><td colspan="7">Ainda não há decisões avaliadas para gerar placar A/B.</td></tr>`;
+    } else {
+      abBody.innerHTML = cards
+        .map((c, idx) => {
+          const roleTag =
+            idx === 0 ? " <span class='ab-role-tag'>ATUAL (B)</span>" :
+            idx === 1 ? " <span class='ab-role-tag ab-role-base'>BASE (A)</span>" : "";
+          const qCls = c.avgReward >= 0 ? "val-pos" : "val-neg";
+          return `
+            <tr>
+              <td><code>v${escapeHtml(c.version)}</code>${roleTag}</td>
+              <td>${escapeHtml(c.evaluatedDecisions)}</td>
+              <td class="${qCls}">${Number(c.avgReward).toFixed(3)} <span class="muted">±${Number(c.rewardStdDev).toFixed(2)}</span></td>
+              <td>+${Number(c.avgProgressPerTick).toFixed(2)}/tick</td>
+              <td>${c.avgCpu !== null ? `${Number(c.avgCpu).toFixed(2)} CPU` : "--"}</td>
+              <td>${c.avgEnergyRatio !== null ? `${Math.round(c.avgEnergyRatio * 100)}%` : "--"}</td>
+              <td>${Math.round(c.emergencyRate * 100)}%</td>
+            </tr>
+          `;
+        })
+        .join("");
+    }
+  }
+
   // Políticas
   const policiesBody = $("policies-body");
   if (!data.policies || data.policies.length === 0) {
@@ -473,6 +508,30 @@ async function fetchOverview() {
   }
 }
 
+async function triggerDeployMmo() {
+  const btn = $("btn-deploy-mmo");
+  if (!btn) return;
+  btn.disabled = true;
+  const originalText = btn.textContent;
+  btn.textContent = "Enviando...";
+  try {
+    const res = await fetch("/api/deploy/mmo", { method: "POST" });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    showBanner(
+      `Código enviado ao Screeps MMO (${data.bytes} bytes)! O cliente sincroniza a pasta local automaticamente (ou clique no ✓ no editor).`,
+      "ok",
+    );
+  } catch (err) {
+    showBanner(`Falha ao enviar código MMO: ${err.message}`, "err");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = originalText;
+  }
+}
+
 async function triggerSync() {
   const btn = $("btn-sync");
   btn.disabled = true;
@@ -512,6 +571,9 @@ function setupTabs() {
 document.addEventListener("DOMContentLoaded", () => {
   setupTabs();
   $("btn-sync").addEventListener("click", () => void triggerSync());
+  if ($("btn-deploy-mmo")) {
+    $("btn-deploy-mmo").addEventListener("click", () => void triggerDeployMmo());
+  }
   $("btn-analyze-mock").addEventListener("click", () => void triggerAnalysis("mock"));
   $("btn-analyze-live").addEventListener("click", () => void triggerAnalysis("live"));
   $("proposals-queue").addEventListener("click", (ev) => {

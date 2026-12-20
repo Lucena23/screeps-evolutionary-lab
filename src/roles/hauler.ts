@@ -35,6 +35,26 @@ export function runHaulerRole(creep: Creep, policy: ColonyPolicyConfig): void {
       if (creep.withdraw(containers[0], RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
         creep.moveTo(containers[0], { reusePath });
       }
+      return;
+    }
+
+    // Pulmão bidirecional (RCL 4+): saca do Storage quando Spawn, Extensions ou Tower precisam de recarga
+    const storage = creep.room.storage;
+    if (storage && storage.store.getUsedCapacity(RESOURCE_ENERGY) >= 100) {
+      const needsCriticalRefill =
+        creep.room.energyAvailable < creep.room.energyCapacityAvailable ||
+        creep.room.find(FIND_MY_STRUCTURES, {
+          filter: (s) =>
+            s.structureType === STRUCTURE_TOWER &&
+            s.store.getUsedCapacity(RESOURCE_ENERGY) <
+              s.store.getCapacity(RESOURCE_ENERGY) * 0.8,
+        }).length > 0;
+
+      if (needsCriticalRefill) {
+        if (creep.withdraw(storage, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+          creep.moveTo(storage, { reusePath });
+        }
+      }
     }
     return;
   }

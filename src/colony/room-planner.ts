@@ -231,9 +231,83 @@ export function runRoomPlanner(
   }
 
   // Prioridade 4 (RCL 3+): Ramparts automáticas protegendo Spawn, Tower e Storage
-  if (rcl >= 3) {
-    planCriticalRamparts(room, state, rcl);
+  if (rcl >= 3 && planCriticalRamparts(room, state, rcl)) {
+    return;
   }
+
+  // Prioridade 5 (RCL 3+): Estradas logísticas graduais (Spawn -> Sources e Spawn -> Controller)
+  if (rcl >= 3) {
+    planCoreRoads(room, terrain, spawn, state, rcl);
+  }
+}
+
+function planCoreRoads(
+  room: Room,
+  terrain: RoomTerrain,
+  spawn: StructureSpawn,
+  state: AksurimMemoryState,
+  rcl: number,
+): boolean {
+  const targets: RoomPosition[] = [];
+  const sources = room.find(FIND_SOURCES);
+  for (const source of sources) {
+    targets.push(source.pos);
+  }
+  if (room.controller) {
+    targets.push(room.controller.pos);
+  }
+
+  for (const targetPos of targets) {
+    const path = room.findPath(spawn.pos, targetPos, {
+      ignoreCreeps: true,
+      swampCost: 2,
+      range: 1,
+    });
+
+    for (const step of path) {
+      if (step.x < 2 || step.x > 47 || step.y < 2 || step.y > 47) {
+        continue;
+      }
+      if (terrain.get(step.x, step.y) === TERRAIN_MASK_WALL) {
+        continue;
+      }
+      if (step.x === spawn.pos.x && step.y === spawn.pos.y) {
+        continue;
+      }
+
+      const structures = room.lookForAt(LOOK_STRUCTURES, step.x, step.y);
+      const hasRoadOrBlocking = structures.some(
+        (s) =>
+          s.structureType === STRUCTURE_ROAD ||
+          s.structureType === STRUCTURE_WALL ||
+          s.structureType === STRUCTURE_SPAWN ||
+          s.structureType === STRUCTURE_EXTENSION ||
+          s.structureType === STRUCTURE_TOWER ||
+          s.structureType === STRUCTURE_STORAGE,
+      );
+      if (hasRoadOrBlocking) {
+        continue;
+      }
+
+      const sites = room.lookForAt(LOOK_CONSTRUCTION_SITES, step.x, step.y);
+      if (sites.length > 0) {
+        continue;
+      }
+
+      const res = room.createConstructionSite(step.x, step.y, STRUCTURE_ROAD);
+      if (res === OK) {
+        recordTelemetryEvent(state, room.name, "CONSTRUCTION_PLANNED", {
+          structureType: STRUCTURE_ROAD,
+          x: step.x,
+          y: step.y,
+          rcl,
+        });
+        return true;
+      }
+    }
+  }
+
+  return false;
 }
 
 function planCriticalRamparts(

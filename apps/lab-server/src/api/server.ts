@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { runOfflineAiAnalysis } from "../ai/deepseek-advisor.js";
+import { buildPolicyComparison } from "../analytics/policy-comparator.js";
 import {
   decidePolicyProposal,
   type ProposalDecisionAction,
@@ -193,6 +195,11 @@ async function buildOverview(prisma: PrismaClient) {
         })
       : [];
 
+  const policyComparison = await buildPolicyComparison(
+    prisma,
+    activeColony?.id ?? null,
+  );
+
   const snapshots = [...snapshotsDesc].reverse();
   const latestSnapshot = snapshotsDesc[0] ?? null;
   const mmoWriteActive =
@@ -212,6 +219,7 @@ async function buildOverview(prisma: PrismaClient) {
     syncSessions,
     events,
     policies,
+    policyComparison,
     decisions,
     strategyEstimates,
     analyses,
@@ -278,6 +286,46 @@ export function createLabHttpServer(prisma: PrismaClient): http.Server {
           ok: true,
           analysis,
           overview,
+        });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/deploy/mmo") {
+        const sourceFile = path.resolve(process.cwd(), "..", "..", "dist", "main.js");
+        if (!fs.existsSync(sourceFile)) {
+          sendJson(res, 404, {
+            ok: false,
+            error:
+              "Arquivo dist/main.js nao encontrado. Execute npm run build (ou SCREEPS_WORLD_DeployMMO.bat) primeiro.",
+          });
+          return;
+        }
+
+        const defaultMmoDir = path.join(
+          process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData", "Local"),
+          "Screeps",
+          "scripts",
+          "screeps.com",
+          "default",
+        );
+        const targetDir =
+          process.env.SCREEPS_LOCAL_SCRIPTS_DIR?.trim() || defaultMmoDir;
+        if (!fs.existsSync(targetDir)) {
+          sendJson(res, 404, {
+            ok: false,
+            error: `Pasta local do cliente Screeps nao encontrada: ${targetDir}`,
+          });
+          return;
+        }
+
+        const targetFile = path.join(targetDir, "main.js");
+        fs.copyFileSync(sourceFile, targetFile);
+        const stat = fs.statSync(targetFile);
+        sendJson(res, 200, {
+          ok: true,
+          bytes: stat.size,
+          targetFile,
+          updatedAt: stat.mtime.toISOString(),
         });
         return;
       }
