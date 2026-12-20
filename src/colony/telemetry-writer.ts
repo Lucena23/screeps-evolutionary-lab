@@ -4,6 +4,7 @@ import type {
   TelemetryEventKind,
   TelemetryEventsEnvelope,
 } from "../policy/types.js";
+import { logTelemetryToConsole } from "./console-logger.js";
 
 const SNAPSHOT_SEGMENT_ID = 0;
 const EVENTS_SEGMENT_ID = 1;
@@ -37,6 +38,8 @@ export function recordTelemetryEvent(
   if (state.eventsBuffer.length > MAX_BUFFERED_EVENTS) {
     state.eventsBuffer.splice(0, state.eventsBuffer.length - MAX_BUFFERED_EVENTS);
   }
+
+  logTelemetryToConsole(room, kind, payload);
 }
 
 export function flushTelemetrySnapshot(
