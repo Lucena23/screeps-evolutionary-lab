@@ -1,5 +1,6 @@
 import { L1_ADAPTIVE_POLICY } from "./policy/b0-default.js";
 import { runCognitiveCycle } from "./cognitive/learner-l1.js";
+import { logPeriodicStatus } from "./colony/console-logger.js";
 import { runRoomDefense } from "./colony/defense-manager.js";
 import {
   cleanDeadCreepsMemory,
@@ -203,8 +204,15 @@ export function loop(): void {
 
     if (Game.time % 25 === 0) {
       const c = spawnEval.creepCounts;
-      console.log(
-        `[SCREEPS_WORLD] Tick=${Game.time} Room=${room.name} RCL=${controller.level} Action=${cognitive.activeAction} Energy=${room.energyAvailable}/${room.energyCapacityAvailable} Creeps(H:${c.harvester} M:${c.miner} HL:${c.hauler} U:${c.upgrader} B:${c.builder} D:${c.defender}) CPU=${Game.cpu.getUsed().toFixed(2)}`,
+      logPeriodicStatus(
+        room.name,
+        controller.level,
+        activeBasePolicy.version,
+        cognitive.activeAction,
+        room.energyAvailable,
+        room.energyCapacityAvailable,
+        `H:${c.harvester} M:${c.miner} HL:${c.hauler} U:${c.upgrader} B:${c.builder} D:${c.defender}`,
+        Game.cpu.getUsed(),
       );
     }
   }
