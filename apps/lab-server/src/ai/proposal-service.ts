@@ -139,6 +139,17 @@ async function dispatchPolicyCommand(
       );
     }
 
+    const body = (await response.json().catch(() => ({}))) as {
+      ok?: number;
+      error?: string;
+    };
+
+    if (body.ok !== 1) {
+      throw new Error(
+        `API Screeps MMO recusou gravação no segment 2: ${body.error ?? "resposta sem ok=1"} (verifique se o token POST permite o segmento 2 em 'Memory segments').`,
+      );
+    }
+
     return { channel: "mmo-segment-2" };
   }
 
