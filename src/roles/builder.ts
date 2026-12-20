@@ -5,10 +5,30 @@ import {
   upgradeRoomController,
 } from "./shared.js";
 
+const RAMPART_EMERGENCY_HITS = 10000;
+
+export function getRampartTargetHits(rcl: number): number {
+  if (rcl >= 5) return 500000;
+  if (rcl >= 4) return 250000;
+  return 100000;
+}
+
 export function findCriticalRepairTarget(
   room: Room,
   thresholdRatio: number,
 ): Structure | null {
+  // Prioridade 1: Rampart recém-construída em risco de decair (< 10k hits)
+  const emergencyRamparts = room.find(FIND_MY_STRUCTURES, {
+    filter: (structure) =>
+      structure.structureType === STRUCTURE_RAMPART &&
+      structure.hits < RAMPART_EMERGENCY_HITS,
+  });
+  if (emergencyRamparts.length > 0) {
+    emergencyRamparts.sort((a, b) => a.hits - b.hits);
+    return emergencyRamparts[0];
+  }
+
+  // Prioridade 2: Containers e estradas abaixo do limiar configurado
   const structures = room.find(FIND_STRUCTURES, {
     filter: (structure) =>
       (structure.structureType === STRUCTURE_CONTAINER ||
@@ -16,12 +36,25 @@ export function findCriticalRepairTarget(
       structure.hits < structure.hitsMax * thresholdRatio,
   });
 
-  if (structures.length === 0) {
-    return null;
+  if (structures.length > 0) {
+    structures.sort((a, b) => a.hits / a.hitsMax - b.hits / b.hitsMax);
+    return structures[0];
   }
 
-  structures.sort((a, b) => a.hits / a.hitsMax - b.hits / b.hitsMax);
-  return structures[0];
+  // Prioridade 3: Fortificar Ramparts até o teto seguro do RCL atual
+  const rcl = room.controller?.level ?? 3;
+  const targetHits = getRampartTargetHits(rcl);
+  const ramparts = room.find(FIND_MY_STRUCTURES, {
+    filter: (structure) =>
+      structure.structureType === STRUCTURE_RAMPART &&
+      structure.hits < targetHits,
+  });
+  if (ramparts.length > 0) {
+    ramparts.sort((a, b) => a.hits - b.hits);
+    return ramparts[0];
+  }
+
+  return null;
 }
 
 export function runBuilderRole(creep: Creep, policy: ColonyPolicyConfig): void {
@@ -33,7 +66,7 @@ export function runBuilderRole(creep: Creep, policy: ColonyPolicyConfig): void {
     return;
   }
 
-  // Prioridade 1: reparar containers e estradas críticas
+  // Prioridade 1: reparar ramparts em risco, containers e estradas críticas
   const repairTarget = findCriticalRepairTarget(
     creep.room,
     policy.repairThresholdRatio,
@@ -45,15 +78,17 @@ export function runBuilderRole(creep: Creep, policy: ColonyPolicyConfig): void {
     return;
   }
 
-  // Prioridade 2: construir extensions/containers primeiro, depois demais obras
+  // Prioridade 2: construir estruturas críticas primeiro, depois demais obras
   const sites = creep.room.find(FIND_CONSTRUCTION_SITES);
   if (sites.length > 0) {
     const prioritySite =
       sites.find(
         (site) =>
+          site.structureType === STRUCTURE_TOWER ||
           site.structureType === STRUCTURE_EXTENSION ||
           site.structureType === STRUCTURE_CONTAINER ||
-          site.structureType === STRUCTURE_TOWER,
+          site.structureType === STRUCTURE_STORAGE ||
+          site.structureType === STRUCTURE_RAMPART,
       ) ?? sites[0];
 
     if (creep.build(prioritySite) === ERR_NOT_IN_RANGE) {

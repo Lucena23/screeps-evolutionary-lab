@@ -118,9 +118,18 @@ export function selectStrategicAction(
   };
 }
 
+function clampInt(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+function clampFloat(value: number, min: number, max: number): number {
+  return Math.round(Math.max(min, Math.min(max, value)) * 100) / 100;
+}
+
 /**
- * Traduz a ação estratégica escolhida em ajustes seguros e limitados sobre a política base.
- * Nunca viola os limites definidos no estudo de condutas.
+ * Traduz a ação estratégica escolhida em ajustes RELATIVOS e limitados sobre a política base.
+ * Preserva parâmetros aprovados via PolicyVersion (ex.: workerBodyProfile e alvos de população)
+ * sem sobrescrever ordens da Central de Comando com valores fixos.
  */
 export function applyStrategicAction(
   basePolicy: ColonyPolicyConfig,
@@ -130,29 +139,30 @@ export function applyStrategicAction(
     case "BOOST_UPGRADE":
       return {
         ...basePolicy,
-        targetHarvestersPerSource: 2,
-        targetUpgraders: 3,
-        targetBuilders: 1,
-        workerBodyProfile: "WORK_HEAVY",
-        spawnEnergyReserveRatio: 0.45,
+        targetUpgraders: clampInt(basePolicy.targetUpgraders + 1, 1, 5),
+        targetBuilders: Math.min(basePolicy.targetBuilders, 1),
+        spawnEnergyReserveRatio: clampFloat(
+          basePolicy.spawnEnergyReserveRatio - 0.05,
+          0.25,
+          0.8,
+        ),
       };
     case "STABILIZE_ECONOMY":
       return {
         ...basePolicy,
-        targetHarvestersPerSource: 2,
-        targetUpgraders: 1,
-        targetBuilders: 1,
-        workerBodyProfile: "CARRY_HEAVY",
-        spawnEnergyReserveRatio: 0.65,
+        targetUpgraders: clampInt(basePolicy.targetUpgraders - 1, 1, 5),
+        targetBuilders: Math.min(basePolicy.targetBuilders, 1),
+        spawnEnergyReserveRatio: clampFloat(
+          basePolicy.spawnEnergyReserveRatio + 0.15,
+          0.25,
+          0.8,
+        ),
       };
     case "ACCELERATE_BUILD":
       return {
         ...basePolicy,
-        targetHarvestersPerSource: 2,
-        targetUpgraders: 1,
-        targetBuilders: 2,
-        workerBodyProfile: "BALANCED",
-        spawnEnergyReserveRatio: 0.5,
+        targetUpgraders: clampInt(basePolicy.targetUpgraders - 1, 1, 5),
+        targetBuilders: clampInt(Math.max(2, basePolicy.targetBuilders), 1, 3),
       };
     case "BALANCED_FLOW":
     default:

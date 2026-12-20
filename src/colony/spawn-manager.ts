@@ -105,8 +105,13 @@ export function runSpawnManager(
   const targetHarvesters = staticMiningActive
     ? 0
     : Math.min(6, policy.targetHarvestersPerSource * sourcesCount);
+  // Com obra ativa usa a cota completa de builders; apenas para reparo mantém no máximo 1
   const targetBuilders =
-    constructionSitesCount > 0 || needsRepair ? policy.targetBuilders : 0;
+    constructionSitesCount > 0
+      ? policy.targetBuilders
+      : needsRepair
+        ? Math.min(1, policy.targetBuilders)
+        : 0;
   const targetDefenders = hostilesCount > 0 ? Math.min(2, hostilesCount) : 0;
   const targetHaulers = staticMiningActive
     ? Math.max(1, Math.min(2, containerSources.length))

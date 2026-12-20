@@ -46,15 +46,31 @@ export function runRoomDefense(
   const priorityTarget = selectPriorityHostile(room, hostiles);
 
   if (priorityTarget && towers.length > 0) {
+    // Prioridade 1: abater hostis imediatamente
     for (const tower of towers) {
       tower.attack(priorityTarget);
     }
   } else if (towers.length > 0) {
-    const repairTarget = findCriticalRepairTarget(room, 0.55);
-    if (repairTarget) {
+    // Prioridade 2: curar creeps aliados feridos (ex.: defender após combate)
+    const injuredAllies = room.find(FIND_MY_CREEPS, {
+      filter: (creep) => creep.hits < creep.hitsMax,
+    });
+    if (injuredAllies.length > 0) {
+      injuredAllies.sort((a, b) => a.hits / a.hitsMax - b.hits / b.hitsMax);
+      const mostInjured = injuredAllies[0];
       for (const tower of towers) {
-        if (tower.store.getUsedCapacity(RESOURCE_ENERGY) > 500) {
-          tower.repair(repairTarget);
+        if (tower.store.getUsedCapacity(RESOURCE_ENERGY) >= 10) {
+          tower.heal(mostInjured);
+        }
+      }
+    } else {
+      // Prioridade 3: manutenção de estruturas críticas e Ramparts mantendo reserva de 50% p/ combate
+      const repairTarget = findCriticalRepairTarget(room, 0.55);
+      if (repairTarget) {
+        for (const tower of towers) {
+          if (tower.store.getUsedCapacity(RESOURCE_ENERGY) > 500) {
+            tower.repair(repairTarget);
+          }
         }
       }
     }

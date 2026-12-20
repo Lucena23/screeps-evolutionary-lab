@@ -226,5 +226,71 @@ export function runRoomPlanner(
   }
 
   // Prioridade 3 (RCL 2+): 1 Container adjacente a cada Source
-  planSourceContainers(room, terrain, spawn.pos, state, rcl);
+  if (planSourceContainers(room, terrain, spawn.pos, state, rcl)) {
+    return;
+  }
+
+  // Prioridade 4 (RCL 3+): Ramparts automáticas protegendo Spawn, Tower e Storage
+  if (rcl >= 3) {
+    planCriticalRamparts(room, state, rcl);
+  }
+}
+
+function planCriticalRamparts(
+  room: Room,
+  state: AksurimMemoryState,
+  rcl: number,
+): boolean {
+  const criticalStructures = room.find(FIND_MY_STRUCTURES, {
+    filter: (s) =>
+      s.structureType === STRUCTURE_SPAWN ||
+      s.structureType === STRUCTURE_TOWER ||
+      s.structureType === STRUCTURE_STORAGE,
+  });
+
+  // Ordem de proteção: Spawn -> Tower -> Storage
+  const priorityOrder: Partial<Record<StructureConstant, number>> = {
+    [STRUCTURE_SPAWN]: 1,
+    [STRUCTURE_TOWER]: 2,
+    [STRUCTURE_STORAGE]: 3,
+  };
+  criticalStructures.sort(
+    (a, b) =>
+      (priorityOrder[a.structureType] ?? 9) -
+      (priorityOrder[b.structureType] ?? 9),
+  );
+
+  for (const structure of criticalStructures) {
+    const hasRampart = room
+      .lookForAt(LOOK_STRUCTURES, structure.pos.x, structure.pos.y)
+      .some((s) => s.structureType === STRUCTURE_RAMPART);
+    if (hasRampart) {
+      continue;
+    }
+
+    const hasPendingRampart = room
+      .lookForAt(LOOK_CONSTRUCTION_SITES, structure.pos.x, structure.pos.y)
+      .some((s) => s.structureType === STRUCTURE_RAMPART);
+    if (hasPendingRampart) {
+      continue;
+    }
+
+    const res = room.createConstructionSite(
+      structure.pos.x,
+      structure.pos.y,
+      STRUCTURE_RAMPART,
+    );
+    if (res === OK) {
+      recordTelemetryEvent(state, room.name, "CONSTRUCTION_PLANNED", {
+        structureType: STRUCTURE_RAMPART,
+        protectedStructure: structure.structureType,
+        x: structure.pos.x,
+        y: structure.pos.y,
+        rcl,
+      });
+      return true;
+    }
+  }
+
+  return false;
 }
