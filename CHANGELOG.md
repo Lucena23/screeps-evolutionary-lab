@@ -53,3 +53,8 @@ Registro aditivo; não alterar entradas antigas. Correções e novas decisões e
   - `src/colony/defense-manager.ts`: `tower.heal()` para curar creeps aliados feridos (prioridade `Atacar Hostil > Curar Aliado > Reparar Estruturas/Ramparts` mantendo 50% de reserva de energia na Tower).
   - `src/cognitive/utility-b1.ts`: `applyStrategicAction` convertido para ajustes relativos (`+1`/`-1`) preservando integralmente a `PolicyVersion` aprovada na Central de Comando.
   - `src/colony/spawn-manager.ts`: teto de no máximo `1` builder quando não há obras ativas (apenas manutenção/reparo), eliminando desperdício de energia.
+- **Comparador Científico A/B + Preparação RCL 4 + Deploy MMO (Pacote 1–2–3):**
+  - `apps/lab-server/src/analytics/policy-comparator.ts` + `server.ts` + `public/`: Placar Científico A/B na aba **Cérebro Evolutivo** comparando `PolicyVersion` promovidas (`n`, recompensa média `Q` com desvio padrão, progresso/tick, CPU média, energia média e emergências) com veredito objetivo (`MELHOROU` / `PIOROU` / `EMPATE TÉCNICO` / `DADOS INSUFICIENTES`).
+  - `src/roles/hauler.ts`: `Storage` convertido em pulmão bidirecional (saca do `Storage` quando `Spawn`, `Extensions` ou `Tower` precisam de recarga rápida).
+  - `src/colony/room-planner.ts`: planejamento gradual de estradas logísticas (`Spawn → Sources` e `Spawn → Controller`, 1 tile por ciclo de 50 ticks a partir do RCL 3, após Ramparts críticas).
+  - `scripts/deploy-mmo.mjs` + `package.json` + `SCREEPS_WORLD_DeployMMO.bat` + `POST /api/deploy/mmo` (botão **Enviar Código MMO** no Centro de Comando): deploy local em 1 clique para a pasta do cliente Screeps MMO sem depender da IDE.

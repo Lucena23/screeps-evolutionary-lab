@@ -5,7 +5,8 @@
   "main": "dist/main.js",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "npm run typecheck && esbuild src/main.ts --bundle --format=cjs --platform=neutral --target=es2016 --outfile=dist/main.js"
+    "build": "npm run typecheck && esbuild src/main.ts --bundle --format=cjs --platform=neutral --target=es2016 --outfile=dist/main.js",
+    "deploy:mmo": "npm run build && node scripts/deploy-mmo.mjs"
   },
   "devDependencies": {
     "@types/screeps": "3.4.0",

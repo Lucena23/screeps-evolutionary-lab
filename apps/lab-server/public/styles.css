@@ -390,6 +390,57 @@ code {
   color: #fca5a5;
 }
 
+.ab-reason {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.ab-verdict-improved {
+  background: rgba(34, 197, 94, 0.2) !important;
+  color: #86efac !important;
+  border-color: rgba(34, 197, 94, 0.5) !important;
+}
+
+.ab-verdict-regressed {
+  background: rgba(239, 68, 68, 0.2) !important;
+  color: #fca5a5 !important;
+  border-color: rgba(239, 68, 68, 0.5) !important;
+}
+
+.ab-verdict-tie {
+  background: rgba(56, 189, 248, 0.18) !important;
+  color: #7dd3fc !important;
+  border-color: rgba(56, 189, 248, 0.45) !important;
+}
+
+.ab-verdict-insufficient_data {
+  background: rgba(245, 158, 11, 0.18) !important;
+  color: #fcd34d !important;
+  border-color: rgba(245, 158, 11, 0.45) !important;
+}
+
+.ab-role-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+
+.ab-role-base {
+  background: rgba(148, 163, 184, 0.18);
+  color: #cbd5e1;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 11px;
+}
+
 .topbar-left {
   display: flex;
   align-items: center;

@@ -49,6 +49,9 @@
             <input type="checkbox" id="auto-sync-toggle" />
             <span id="auto-sync-label">Auto-sync (15s)</span>
           </label>
+          <button class="btn-secondary" id="btn-deploy-mmo" title="Copia o dist/main.js compilado para a pasta local do cliente Screeps MMO">
+            Enviar Código MMO
+          </button>
           <button class="btn-primary" id="btn-sync">Sincronizar Agora</button>
         </div>
       </header>
@@ -148,6 +151,32 @@
 
       <!-- ABA 3: CÉREBRO EVOLUTIVO -->
       <section class="tab-panel" id="tab-evolution">
+        <div class="card">
+          <div class="card-header">
+            <h2>Placar Científico de Versões (Comparador A/B)</h2>
+            <span class="card-tag" id="ab-verdict-badge">Aguardando dados</span>
+          </div>
+          <p class="ab-reason" id="ab-reason">
+            Comparando versões promovidas com base em decisões avaliadas (100 ticks), progresso/tick, CPU e emergências.
+          </p>
+          <div class="table-wrap console-scroll console-xs">
+            <table>
+              <thead>
+                <tr>
+                  <th>Versão</th>
+                  <th>Amostras (n)</th>
+                  <th>Recompensa Média (Q)</th>
+                  <th>Progresso / Tick</th>
+                  <th>CPU Média</th>
+                  <th>Energia Média</th>
+                  <th>Emergências</th>
+                </tr>
+              </thead>
+              <tbody id="ab-scorecards-body"></tbody>
+            </table>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-header">
             <h2>Políticas Versionadas (PolicyVersion)</h2>
