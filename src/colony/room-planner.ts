@@ -28,7 +28,43 @@ function isBuildableTile(
 }
 
 /**
- * Encontra um tile livre em padrão xadrez ao redor do Spawn (garante corredores livres para creeps).
+ * Calcula a distância real de caminhada (contornando rochas) entre a origem e um tile candidato.
+ * Retorna null se o tile for inacessível ou exigir desvio excessivo por trás de parede natural.
+ */
+function getRealWalkingDistance(
+  room: Room,
+  origin: RoomPosition,
+  x: number,
+  y: number,
+  maxAllowedSteps: number,
+): number | null {
+  const result = PathFinder.search(
+    origin,
+    { pos: new RoomPosition(x, y, room.name), range: 1 },
+    { maxRooms: 1, maxOps: 400 },
+  );
+  if (result.incomplete || result.path.length > maxAllowedSteps) {
+    return null;
+  }
+  return result.path.length;
+}
+
+function countAdjacentWalls(terrain: RoomTerrain, x: number, y: number): number {
+  let walls = 0;
+  for (let dx = -1; dx <= 1; dx += 1) {
+    for (let dy = -1; dy <= 1; dy += 1) {
+      if (dx === 0 && dy === 0) continue;
+      if (terrain.get(x + dx, y + dy) === TERRAIN_MASK_WALL) {
+        walls += 1;
+      }
+    }
+  }
+  return walls;
+}
+
+/**
+ * Encontra um tile livre em padrão xadrez ao redor do Spawn usando distância REAL
+ * de caminhada (PathFinder), impedindo construções isoladas atrás de rochas naturais.
  */
 function findCheckerboardSpot(
   room: Room,
@@ -38,6 +74,10 @@ function findCheckerboardSpot(
   maxRadius: number,
 ): { x: number; y: number } | null {
   for (let radius = minRadius; radius <= maxRadius; radius += 1) {
+    let best: { x: number; y: number; score: number } | null = null;
+    // Tolera no máximo +2 passos além do raio geométrico (bloqueia tiles atrás de paredões)
+    const maxAllowedSteps = radius + 2;
+
     for (let dx = -radius; dx <= radius; dx += 1) {
       for (let dy = -radius; dy <= radius; dy += 1) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) {
@@ -49,10 +89,30 @@ function findCheckerboardSpot(
         }
         const x = origin.x + dx;
         const y = origin.y + dy;
-        if (isBuildableTile(room, terrain, x, y)) {
-          return { x, y };
+        if (!isBuildableTile(room, terrain, x, y)) {
+          continue;
+        }
+        const walkDist = getRealWalkingDistance(
+          room,
+          origin,
+          x,
+          y,
+          maxAllowedSteps,
+        );
+        if (walkDist === null) {
+          continue;
+        }
+        // Prefere caminho real mais curto e área aberta (menos paredes encostadas)
+        const walls = countAdjacentWalls(terrain, x, y);
+        const score = walkDist * 10 + walls * 2;
+        if (!best || score < best.score) {
+          best = { x, y, score };
         }
       }
+    }
+
+    if (best) {
+      return { x: best.x, y: best.y };
     }
   }
   return null;
