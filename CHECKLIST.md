@@ -1,6 +1,6 @@
 # CHECKLIST — Plano de Execução e Estado Real
 
-**Data:** 18/12/2026 · **Versão:** 0.2.0
+**Data:** 20/12/2026 · **Versão:** 0.4.0
 
 ## Fase 0 — Fundação de Ambiente (Concluída)
 - [x] **F0.1** Pesquisa científica inicial e definição de persistência (`ADR-001`: PostgreSQL + Docker + Prisma 7).
@@ -10,7 +10,7 @@
 - [x] **F0.5** Compilação TypeScript do jogo validada (`src/main.ts` -> `dist/main.js`, loop observado nos ticks 2250–2255).
 - [x] **F0.6** PostgreSQL `18.7-trixie` em Docker validado em `127.0.0.1:15432`, volume persistente e healthcheck `healthy`.
 
-## Fase 1 — Governança Enxuta e Banco de Dados Real (Em andamento)
+## Fase 1 — Governança Enxuta e Banco de Dados Real (Concluída)
 - [x] **F1.1** Nova governança alinhada (remoção de arquivos de agentes anteriores de IDE, reposicionamento do DeepSeek para uso interno do sistema e visão de app executável).
 - [x] **F1.2** Configurar Prisma 7 em `apps/lab-server` (`prisma.config.ts`, `prisma/schema.prisma`, `.env.example`), aplicar primeira migration real (`20261218211555_init_screeps_world_v1`) no PostgreSQL e validar conexão real (`node dist/index.js`) + `typecheck` e `build`.
 - [x] **F1.3** Primeiro commit limpo no Git na branch `feature/fundacao-prisma-v1` (após auditoria de segredos e autorização explícita).
@@ -31,3 +31,17 @@
 - [x] **F4.1** Launcher standalone fora da IDE criado (`SCREEPS_WORLD_CommandCenter.bat`) para subir PostgreSQL Docker (se parado), iniciar o servidor local e abrir automaticamente o Centro de Comando em `http://127.0.0.1:4310` com duplo clique.
 - [x] **F4.2** Conectar em modo **somente leitura** na conta real Screeps World (`shard3`, colônia `Lucena` / sala `W3S57` sincronizada via `ScreepsHttpAdapter` com `X-Token` restrito, 0 lacunas, isolamento por ambiente `PRIVATE` vs `MMO` e `Auto-sync 60s` seguro contra `429`).
 - [x] **F4.3** Canal de promoção de políticas/parâmetros sob governança humana (`Aceitar / Negar / Standby → Ativar ou Excluir` no Centro de Comando, validação de faixas seguras, criação automática de `PolicyVersion` e despacho via `.local-data/policy-command.json` ou `segment 2` no MMO quando autorizado).
+
+## Fase 5 — Consolidação MMO RCL 4 & Ciência Evolutiva (Concluída — v0.4.0)
+- [x] **F5.1** Console colorido nativo (`console.logUnsafe` + sanitização HTML em `src/colony/console-logger.ts`) diferenciando ordens da Central/DeepSeek, decisões/aprendizado `B1/L1`, infraestrutura e alertas, acompanhado de catálogo visual (`docs/assets/catalogo_cores_console_screeps.jpg`).
+- [x] **F5.2** Blindagem pós-Safe Mode: Ramparts automáticas em `Spawn`/`Tower`/`Storage`, fortificação escalonada por RCL em `src/roles/builder.ts` e cura de aliados (`tower.heal`) em `src/colony/defense-manager.ts`.
+- [x] **F5.3** Alinhamento cognitivo e economia: ajustes relativos em `src/cognitive/utility-b1.ts` preservando a `PolicyVersion` aprovada + teto de `1` builder sem obras ativas em `src/colony/spawn-manager.ts`.
+- [x] **F5.4** Comparador Científico A/B (`apps/lab-server/src/analytics/policy-comparator.ts`) + **Placar Científico de Versões** na aba *Cérebro Evolutivo* validado ao vivo (`v0.2.12` vs `v0.2.11` vs `v0.2.0`).
+- [x] **F5.5** Preparação RCL 4 + Deploy em 1 clique: `Storage` bidirecional (`hauler.ts`), estradas logísticas graduais e `PathFinder` anti-rocha (`room-planner.ts`), script `npm run deploy:mmo`, `SCREEPS_WORLD_DeployMMO.bat` e botão **`Enviar Código MMO`** (`POST /api/deploy/mmo`).
+
+## Fase 6 — Fortaleza Inteligente & Expansão RCL 5+ (Próximas Melhorias Estruturadas)
+- [ ] **F6.1** **Muralha de gargalos com Ramparts (*Min-Cut* ou guiada por Flags):** fechar corredores estreitos entre rochas naturais com custo mínimo de Ramparts (padrão fortaleza de veteranos no MMO) e fortificação balanceada pela energia do `Storage`.
+- [ ] **F6.2** **Defesa tática em Ramparts:** posicionar `defender` dentro/sobre a Rampart mais próxima do invasor para atacar sem receber dano direto enquanto a Tower foca em `HEAL`/`ATTACK` inimigos.
+- [ ] **F6.3** **Infraestrutura RCL 5–6 (`2ª Tower`, `Links` e `Terminal`):** adicionar 2ª Tower no `room-planner.ts`, par de `Links` (Source → Storage/Controller) para reduzir carga logística dos haulers e preparar `Terminal`/mineração de `Utrium (U)`.
+- [ ] **F6.4** **Expansão GCL 2 (2ª Sala / Remote Mining):** usar o planejador com `PathFinder` e avaliação de terreno para reivindicar e inicializar a 2ª colônia com menor custo defensivo desde o RCL 1.
+- [ ] **F6.5** **Ponte evolutiva para o AKSURIM ORION (Projeto 2.0):** conectar o núcleo cognitivo agnóstico do ORION em modo read-only sobre os dados reais de `W3S57` no PostgreSQL (`screeps_world_dev`).
