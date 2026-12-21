@@ -61,3 +61,10 @@ Registro aditivo; não alterar entradas antigas. Correções e novas decisões e
   - `src/colony/room-planner.ts`: planejamento gradual de estradas logísticas (`Spawn → Sources` e `Spawn → Controller`, 1 tile por ciclo de 50 ticks a partir do RCL 3, após Ramparts críticas).
   - `scripts/deploy-mmo.mjs` + `package.json` + `SCREEPS_WORLD_DeployMMO.bat` + `POST /api/deploy/mmo` (botão **Enviar Código MMO** no Centro de Comando): deploy local em 1 clique para a pasta do cliente Screeps MMO sem depender da IDE.
 - **Planejador de terreno com distância real por caminho (`src/colony/room-planner.ts`):** `findCheckerboardSpot` agora valida distância real de caminhada via `PathFinder.search` (`<= radius + 2`) e prioriza áreas abertas (menos paredes adjacentes), impedindo que Extensions, Storage ou Towers sejam plantados atrás de rochas naturais.
+
+## 0.5.0 — 21/12/2026 — DeepSeek Knowledge v2, Reserva Automática de W4S57 e Fortaleza Fase 6
+- **Knowledge Base v2 do Consultor DeepSeek (`apps/lab-server/src/ai/knowledge.ts`):** adicionadas regras explícitas impedindo propor `targetHarvestersPerSource` quando `staticMiningActive === true`, esclarecendo que `workerBodyProfile` não afeta `hauler`/`miner`, e bloqueando propostas redundantes ou de Storage já em obra.
+- **Reserver inteligente para `W4S57` (`src/roles/reserver.ts`, `body-builder.ts`, `spawn-manager.ts`, `main.ts`, `console-logger.ts`):** creep `[CLAIM, CLAIM, MOVE, MOVE]` (`1.300` energia) que reserva automaticamente `W4S57` (e qualquer sala marcada com Flag `RESERVE_<SALA>`), acumulando até `5.000` ticks e só nascendo novamente quando a reserva estimada cair abaixo de `2.500` ticks, com log colorido `[INFRA · RESERVA]`.
+- **Fase 6 — Fortaleza Inteligente (`F6.1`, `F6.2`, preparo RCL 5):**
+  - `src/colony/room-planner.ts`: suporte a Ramparts de gargalo guiadas por Flags (`RAMPART*`, removendo a flag ao plantar), além de 2ª Tower e até 30 Extensions automáticas no RCL 5.
+  - `src/roles/defender.ts`: combate tático posicionado sobre Ramparts próprias adjacentes ao invasor e recuo automático para Rampart quando `< 50%` HP para receber cura da Tower.

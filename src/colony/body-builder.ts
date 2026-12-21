@@ -99,6 +99,17 @@ export function buildDefenderBody(energyBudget: number): BodyPartConstant[] {
   return [TOUGH, ATTACK, MOVE, MOVE]; // 190
 }
 
+/**
+ * Reserver de expansão: com 1.300 energia usa 2x CLAIM + 2x MOVE para acumular reserva
+ * (+1 tick líquido por tick até o teto de 5.000 ticks).
+ */
+export function buildReserverBody(energyBudget: number): BodyPartConstant[] {
+  if (energyBudget >= 1300) {
+    return [CLAIM, CLAIM, MOVE, MOVE];
+  }
+  return [CLAIM, MOVE]; // 650 fallback
+}
+
 export function getEmergencyBodyCost(): number {
   return EMERGENCY_COST;
 }

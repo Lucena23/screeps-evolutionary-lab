@@ -4,7 +4,8 @@ export type CreepRole =
   | "builder"
   | "miner"
   | "hauler"
-  | "defender";
+  | "defender"
+  | "reserver";
 
 export type WorkerBodyProfile = "BALANCED" | "WORK_HEAVY" | "CARRY_HEAVY";
 
@@ -46,7 +47,8 @@ export type TelemetryEventKind =
   | "SAFE_MODE_ACTIVATED"
   | "CREEP_RECYCLED"
   | "POLICY_PROMOTED"
-  | "POLICY_ROLLED_BACK";
+  | "POLICY_ROLLED_BACK"
+  | "ROOM_RESERVED";
 
 export interface TelemetryEventRecord {
   readonly seq: number;
@@ -156,6 +158,10 @@ export interface AksurimMemoryState {
   estimates: Record<string, StrategyEstimateMemory>;
   policyOverride?: PolicyOverrideState | null;
   lastAppliedCommandId?: string;
+  roomReservations?: Record<
+    string,
+    { ticksRemaining: number; observedAtTick: number }
+  >;
 }
 
 declare global {
@@ -164,6 +170,7 @@ declare global {
     working?: boolean;
     homeRoom?: string;
     sourceId?: Id<Source>;
+    targetRoom?: string;
   }
 
   interface Memory {

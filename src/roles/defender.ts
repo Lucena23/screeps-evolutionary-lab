@@ -18,6 +18,42 @@ export function runDefenderRole(
   state: AksurimMemoryState,
 ): void {
   if (priorityTarget) {
+    // Defesa tática F6.2: se existir Rampart própria colada ao invasor, ataca de cima dela protegido
+    const combatRampart = priorityTarget.pos.findInRange<StructureRampart>(
+      FIND_MY_STRUCTURES,
+      1,
+      {
+        filter: (s) => s.structureType === STRUCTURE_RAMPART,
+      },
+    )[0];
+
+    if (combatRampart) {
+      if (!creep.pos.isEqualTo(combatRampart.pos)) {
+        creep.moveTo(combatRampart.pos, { reusePath: 2 });
+      }
+      creep.attack(priorityTarget);
+      return;
+    }
+
+    // Se estiver gravemente ferido (< 50% HP), recua para a Rampart mais próxima para receber cura da Tower
+    if (creep.hits < creep.hitsMax * 0.5) {
+      const safeRampart = creep.pos.findClosestByPath<StructureRampart>(
+        FIND_MY_STRUCTURES,
+        {
+          filter: (s) => s.structureType === STRUCTURE_RAMPART,
+        },
+      );
+      if (safeRampart) {
+        if (!creep.pos.isEqualTo(safeRampart.pos)) {
+          creep.moveTo(safeRampart.pos, { reusePath: 2 });
+        }
+        if (creep.pos.isNearTo(priorityTarget.pos)) {
+          creep.attack(priorityTarget);
+        }
+        return;
+      }
+    }
+
     const res = creep.attack(priorityTarget);
     if (res === ERR_NOT_IN_RANGE) {
       creep.moveTo(priorityTarget, { reusePath: 2 });

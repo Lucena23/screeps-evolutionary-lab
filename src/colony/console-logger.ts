@@ -181,6 +181,18 @@ export function logTelemetryToConsole(
       break;
     }
 
+    case "ROOM_RESERVED": {
+      const target = String(payload.targetRoom ?? room);
+      const ticks = String(payload.ticksToEnd ?? "?");
+      emitColoredLog(
+        "INFRA · RESERVA",
+        "#2dd4bf",
+        `Sala ${target} reservada (ticks restantes: ${ticks})`,
+        "#ccfbf1",
+      );
+      break;
+    }
+
     case "CREEP_SPAWNED":
     default:
       // Spawns normais ficam registrados na telemetria sem poluir o console colorido

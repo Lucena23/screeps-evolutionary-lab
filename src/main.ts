@@ -20,6 +20,7 @@ import { runDefenderRole } from "./roles/defender.js";
 import { runHarvesterRole } from "./roles/harvester.js";
 import { runHaulerRole } from "./roles/hauler.js";
 import { runMinerRole } from "./roles/miner.js";
+import { runReserverRole } from "./roles/reserver.js";
 import { upgradeRoomController } from "./roles/shared.js";
 import { runUpgraderRole } from "./roles/upgrader.js";
 
@@ -117,6 +118,10 @@ export function loop(): void {
         continue;
       }
 
+      if (creep.memory.role === "reserver") {
+        continue;
+      }
+
       if (creep.memory.role === "defender") {
         runDefenderRole(creep, priorityHostile, policy, state);
         continue;
@@ -154,7 +159,13 @@ export function loop(): void {
     if (shouldWriteSnapshot) {
       const c = spawnEval.creepCounts;
       const totalCreeps =
-        c.harvester + c.upgrader + c.builder + c.miner + c.hauler + c.defender;
+        c.harvester +
+        c.upgrader +
+        c.builder +
+        c.miner +
+        c.hauler +
+        c.defender +
+        c.reserver;
 
       const myStructures = room.find(FIND_MY_STRUCTURES);
       const extensionsCount = myStructures.filter(
@@ -211,9 +222,17 @@ export function loop(): void {
         cognitive.activeAction,
         room.energyAvailable,
         room.energyCapacityAvailable,
-        `H:${c.harvester} M:${c.miner} HL:${c.hauler} U:${c.upgrader} B:${c.builder} D:${c.defender}`,
+        `H:${c.harvester} M:${c.miner} HL:${c.hauler} U:${c.upgrader} B:${c.builder} D:${c.defender} R:${c.reserver}`,
         Game.cpu.getUsed(),
       );
+    }
+  }
+
+  // Creeps inter-salas (ex.: Reserver atuando em W4S57 fora das salas controladas)
+  for (const creepName in Game.creeps) {
+    const creep = Game.creeps[creepName];
+    if (creep.memory.role === "reserver") {
+      runReserverRole(creep, basePolicy, state);
     }
   }
 }

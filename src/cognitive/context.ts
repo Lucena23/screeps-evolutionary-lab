@@ -18,7 +18,8 @@ export function classifyColonyContext(
     creepCounts.builder +
     creepCounts.miner +
     creepCounts.hauler +
-    creepCounts.defender;
+    creepCounts.defender +
+    creepCounts.reserver;
 
   let phaseTag = "STABLE";
   if (emergencyMode) {
