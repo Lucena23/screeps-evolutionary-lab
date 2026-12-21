@@ -1,6 +1,6 @@
 # CHECKLIST — Plano de Execução e Estado Real
 
-**Data:** 20/12/2026 · **Versão:** 0.4.0
+**Data:** 21/12/2026 · **Versão:** 0.5.0
 
 ## Fase 0 — Fundação de Ambiente (Concluída)
 - [x] **F0.1** Pesquisa científica inicial e definição de persistência (`ADR-001`: PostgreSQL + Docker + Prisma 7).
@@ -39,9 +39,9 @@
 - [x] **F5.4** Comparador Científico A/B (`apps/lab-server/src/analytics/policy-comparator.ts`) + **Placar Científico de Versões** na aba *Cérebro Evolutivo* validado ao vivo (`v0.2.12` vs `v0.2.11` vs `v0.2.0`).
 - [x] **F5.5** Preparação RCL 4 + Deploy em 1 clique: `Storage` bidirecional (`hauler.ts`), estradas logísticas graduais e `PathFinder` anti-rocha (`room-planner.ts`), script `npm run deploy:mmo`, `SCREEPS_WORLD_DeployMMO.bat` e botão **`Enviar Código MMO`** (`POST /api/deploy/mmo`).
 
-## Fase 6 — Fortaleza Inteligente & Expansão RCL 5+ (Próximas Melhorias Estruturadas)
-- [ ] **F6.1** **Muralha de gargalos com Ramparts (*Min-Cut* ou guiada por Flags):** fechar corredores estreitos entre rochas naturais com custo mínimo de Ramparts (padrão fortaleza de veteranos no MMO) e fortificação balanceada pela energia do `Storage`.
-- [ ] **F6.2** **Defesa tática em Ramparts:** posicionar `defender` dentro/sobre a Rampart mais próxima do invasor para atacar sem receber dano direto enquanto a Tower foca em `HEAL`/`ATTACK` inimigos.
-- [ ] **F6.3** **Infraestrutura RCL 5–6 (`2ª Tower`, `Links` e `Terminal`):** adicionar 2ª Tower no `room-planner.ts`, par de `Links` (Source → Storage/Controller) para reduzir carga logística dos haulers e preparar `Terminal`/mineração de `Utrium (U)`.
-- [ ] **F6.4** **Expansão GCL 2 (2ª Sala / Remote Mining):** usar o planejador com `PathFinder` e avaliação de terreno para reivindicar e inicializar a 2ª colônia com menor custo defensivo desde o RCL 1.
+## Fase 6 — Fortaleza Inteligente & Expansão RCL 5+ (Em andamento — v0.5.0)
+- [x] **F6.1** **Muralha de gargalos com Ramparts guiada por Flags (`RAMPART*`):** `room-planner.ts` lê flags `RAMPART*`, planta Ramparts automaticamente nos corredores marcados entre rochas e remove a flag ao iniciar a obra.
+- [x] **F6.2** **Defesa tática em Ramparts:** `defender.ts` posiciona-se sobre a Rampart adjacente ao invasor para atacar protegido e recua para Rampart quando `< 50%` HP para cura da Tower.
+- [ ] **F6.3** **Infraestrutura RCL 5–6 (`2ª Tower` + `30 Extensions` já prontas no planner; pendente `Links` e `Terminal`):** adicionar par de `Links` (Source → Storage/Controller) e `Terminal`/mineração de `Utrium (U)`.
+- [ ] **F6.4** **Expansão GCL 2 (Reserva automática de `W4S57` ativa via `reserver.ts`; pendente `claim`/bootstrap da 2ª sala ao bater GCL 2).**
 - [ ] **F6.5** **Ponte evolutiva para o AKSURIM ORION (Projeto 2.0):** conectar o núcleo cognitivo agnóstico do ORION em modo read-only sobre os dados reais de `W3S57` no PostgreSQL (`screeps_world_dev`).

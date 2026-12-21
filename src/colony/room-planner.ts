@@ -204,8 +204,12 @@ export function runRoomPlanner(
   const rcl = controller.level;
   const terrain = room.getTerrain();
 
-  // Prioridade 1 (RCL 3+): garantir a 1ª Tower defensiva
+  // Prioridade 1 (RCL 3+): garantir Towers defensivas (1 no RCL 3-4, 2 no RCL 5+)
   if (rcl >= 3) {
+    const targetTowers = Math.min(
+      CONTROLLER_STRUCTURES[STRUCTURE_TOWER][rcl] ?? 0,
+      2,
+    );
     const towersCount =
       room.find(FIND_MY_STRUCTURES, {
         filter: (s) => s.structureType === STRUCTURE_TOWER,
@@ -214,7 +218,7 @@ export function runRoomPlanner(
         filter: (s) => s.structureType === STRUCTURE_TOWER,
       }).length;
 
-    if (towersCount === 0) {
+    if (towersCount < targetTowers) {
       const spot = findCheckerboardSpot(room, terrain, spawn.pos, 2, 5);
       if (spot) {
         const res = room.createConstructionSite(spot.x, spot.y, STRUCTURE_TOWER);
@@ -254,9 +258,9 @@ export function runRoomPlanner(
     }
   }
 
-  // Prioridade 2 (RCL 2+): Extensions até o limite do RCL (máx. 20 até RCL 4)
+  // Prioridade 2 (RCL 2+): Extensions até o limite do RCL (máx. 30 até RCL 5)
   const rclLimit = CONTROLLER_STRUCTURES[STRUCTURE_EXTENSION][rcl] ?? 0;
-  const targetExtensions = Math.min(rclLimit, 20);
+  const targetExtensions = Math.min(rclLimit, 30);
   const existingExtensions =
     room.find(FIND_MY_STRUCTURES, {
       filter: (s) => s.structureType === STRUCTURE_EXTENSION,
@@ -295,10 +299,65 @@ export function runRoomPlanner(
     return;
   }
 
+  // Prioridade 4.5 (RCL 3+): Ramparts de gargalo guiadas por Flags (ex.: RAMPART1, RAMPART_NORTE)
+  if (rcl >= 3 && planFlaggedRamparts(room, state, rcl)) {
+    return;
+  }
+
   // Prioridade 5 (RCL 3+): Estradas logísticas graduais (Spawn -> Sources e Spawn -> Controller)
   if (rcl >= 3) {
     planCoreRoads(room, terrain, spawn, state, rcl);
   }
+}
+
+function planFlaggedRamparts(
+  room: Room,
+  state: AksurimMemoryState,
+  rcl: number,
+): boolean {
+  for (const flagName in Game.flags) {
+    if (flagName.toUpperCase().indexOf("RAMPART") !== 0) {
+      continue;
+    }
+    const flag = Game.flags[flagName];
+    if (flag.pos.roomName !== room.name) {
+      continue;
+    }
+
+    const hasRampart = room
+      .lookForAt(LOOK_STRUCTURES, flag.pos.x, flag.pos.y)
+      .some((s) => s.structureType === STRUCTURE_RAMPART);
+    if (hasRampart) {
+      flag.remove();
+      continue;
+    }
+
+    const hasPending = room
+      .lookForAt(LOOK_CONSTRUCTION_SITES, flag.pos.x, flag.pos.y)
+      .some((s) => s.structureType === STRUCTURE_RAMPART);
+    if (hasPending) {
+      continue;
+    }
+
+    const res = room.createConstructionSite(
+      flag.pos.x,
+      flag.pos.y,
+      STRUCTURE_RAMPART,
+    );
+    if (res === OK) {
+      recordTelemetryEvent(state, room.name, "CONSTRUCTION_PLANNED", {
+        structureType: STRUCTURE_RAMPART,
+        source: "flag",
+        flagName,
+        x: flag.pos.x,
+        y: flag.pos.y,
+        rcl,
+      });
+      flag.remove();
+      return true;
+    }
+  }
+  return false;
 }
 
 function planCoreRoads(

@@ -7,6 +7,7 @@ import {
   buildDefenderBody,
   buildHaulerBody,
   buildMinerBody,
+  buildReserverBody,
   buildWorkerBody,
   calculateBodyCost,
   getEmergencyBodyCost,
@@ -27,6 +28,7 @@ export function countRoomCreeps(roomName: string): Record<CreepRole, number> {
     miner: 0,
     hauler: 0,
     defender: 0,
+    reserver: 0,
   };
 
   for (const name in Game.creeps) {
@@ -78,6 +80,67 @@ function findUnassignedContainerSource(
   return null;
 }
 
+const RESERVE_REFILL_THRESHOLD_TICKS = 2500;
+
+function getReserveTargets(homeRoom: string): string[] {
+  const targets: string[] = [];
+  if (homeRoom === "W3S57") {
+    targets.push("W4S57");
+  }
+  for (const flagName in Game.flags) {
+    if (flagName.indexOf("RESERVE_") === 0) {
+      const target = flagName.slice("RESERVE_".length).trim();
+      if (target && targets.indexOf(target) === -1) {
+        targets.push(target);
+      }
+    }
+  }
+  return targets;
+}
+
+function findRoomNeedingReserver(
+  room: Room,
+  state: AksurimMemoryState,
+): string | null {
+  if (room.energyCapacityAvailable < 1300) {
+    return null;
+  }
+
+  const targets = getReserveTargets(room.name);
+  for (const targetRoom of targets) {
+    let hasActiveReserver = false;
+    for (const name in Game.creeps) {
+      const c = Game.creeps[name];
+      if (
+        c.memory.role === "reserver" &&
+        c.memory.targetRoom === targetRoom &&
+        (c.ticksToLive === undefined || c.ticksToLive >= 60)
+      ) {
+        hasActiveReserver = true;
+        break;
+      }
+    }
+    if (hasActiveReserver) {
+      continue;
+    }
+
+    const record = state.roomReservations?.[targetRoom];
+    if (!record) {
+      return targetRoom;
+    }
+
+    const estimatedRemaining = Math.max(
+      0,
+      record.ticksRemaining - (Game.time - record.observedAtTick),
+    );
+    if (estimatedRemaining < RESERVE_REFILL_THRESHOLD_TICKS) {
+      return targetRoom;
+    }
+  }
+
+  return null;
+}
+
 export function runSpawnManager(
   room: Room,
   policy: ColonyPolicyConfig,
@@ -119,6 +182,7 @@ export function runSpawnManager(
 
   let desiredRole: CreepRole | null = null;
   let assignedSourceId: Id<Source> | undefined;
+  let assignedTargetRoom: string | undefined;
 
   if (emergencyMode) {
     desiredRole = "harvester";
@@ -138,6 +202,12 @@ export function runSpawnManager(
     desiredRole = "upgrader";
   } else if (counts.builder < targetBuilders) {
     desiredRole = "builder";
+  } else if (hostilesCount === 0) {
+    const reserveTarget = findRoomNeedingReserver(room, state);
+    if (reserveTarget) {
+      desiredRole = "reserver";
+      assignedTargetRoom = reserveTarget;
+    }
   }
 
   if (!desiredRole) {
@@ -156,6 +226,10 @@ export function runSpawnManager(
     if (available < 190) {
       return { emergencyMode, staticMiningActive, creepCounts: counts };
     }
+  } else if (desiredRole === "reserver") {
+    if (available < 1300) {
+      return { emergencyMode, staticMiningActive, creepCounts: counts };
+    }
   } else if (available < minNormalBudget) {
     return { emergencyMode, staticMiningActive, creepCounts: counts };
   }
@@ -171,6 +245,9 @@ export function runSpawnManager(
       break;
     case "hauler":
       body = buildHaulerBody(budget);
+      break;
+    case "reserver":
+      body = buildReserverBody(budget);
       break;
     default:
       body = buildWorkerBody(budget, policy.workerBodyProfile, emergencyMode);
@@ -189,6 +266,7 @@ export function runSpawnManager(
       working: false,
       homeRoom: room.name,
       ...(assignedSourceId ? { sourceId: assignedSourceId } : {}),
+      ...(assignedTargetRoom ? { targetRoom: assignedTargetRoom } : {}),
     },
   });
 
