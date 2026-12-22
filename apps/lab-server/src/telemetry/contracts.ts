@@ -23,8 +23,15 @@ export interface RawSnapshotPayload {
     extensions: number;
     containers: number;
     towers: number;
+    links?: number;
     hasStorage: boolean;
+    storageEnergy?: number;
     staticMiningActive: boolean;
+    remoteRooms?: Array<{
+      room: string;
+      reservationTicks: number;
+      hostileActive: boolean;
+    }>;
   };
   cpuUsed: number;
   cpuLimit: number;

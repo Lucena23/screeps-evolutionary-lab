@@ -93,17 +93,22 @@ function serveStaticFile(
   return true;
 }
 
-async function buildOverview(prisma: PrismaClient) {
+async function buildOverview(prisma: PrismaClient, requestedColonyId?: string) {
   const configuredMode =
     process.env.SCREEPS_SOURCE_MODE?.trim().toLowerCase() === "mmo"
       ? "MMO"
       : "PRIVATE";
 
+  const envColonies = await prisma.colony.findMany({
+    where: { environment: configuredMode },
+    orderBy: { updatedAt: "desc" },
+  });
+
   const activeColony =
-    (await prisma.colony.findFirst({
-      where: { environment: configuredMode },
-      orderBy: { updatedAt: "desc" },
-    })) ??
+    (requestedColonyId
+      ? envColonies.find((c) => c.id === requestedColonyId)
+      : undefined) ??
+    envColonies[0] ??
     (await prisma.colony.findFirst({
       orderBy: { updatedAt: "desc" },
     }));
@@ -200,8 +205,148 @@ async function buildOverview(prisma: PrismaClient) {
     activeColony?.id ?? null,
   );
 
+const RCL_PROGRESS_TOTAL: Record<number, number> = {
+  1: 200,
+  2: 45000,
+  3: 135000,
+  4: 405000,
+  5: 1215000,
+  6: 3645000,
+  7: 10935000,
+  8: 0,
+};
+
+function formatEtaDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "em instantes";
+  const mins = Math.round(seconds / 60);
+  if (mins < 60) return `~${Math.max(1, mins)} min`;
+  const hours = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  if (hours < 24) {
+    return remMins > 0 ? `~${hours}h ${remMins}m` : `~${hours}h`;
+  }
+  const days = Math.floor(hours / 24);
+  const remHours = hours % 24;
+  return remHours > 0 ? `~${days}d ${remHours}h` : `~${days}d`;
+}
+
+function buildRclProgressMeta(
+  snapshots: Array<{
+    tick: number;
+    rcl: number;
+    controllerProgress: number;
+    observedAt: Date;
+  }>,
+  latest: {
+    tick: number;
+    rcl: number;
+    controllerProgress: number;
+    observedAt: Date;
+  } | null,
+) {
+  if (!latest) {
+    return null;
+  }
+  const total = RCL_PROGRESS_TOTAL[latest.rcl] ?? 0;
+  if (total <= 0) {
+    return {
+      rcl: latest.rcl,
+      nextRcl: null,
+      progress: latest.controllerProgress,
+      total: 0,
+      percent: 100,
+      progressPerTick: 0,
+      etaTicks: null,
+      etaFormatted: "Nível máximo (RCL 8)",
+    };
+  }
+
+  const percent = Math.min(
+    100,
+    Math.round((latest.controllerProgress / total) * 1000) / 10,
+  );
+  const sameRcl = snapshots.filter((s) => s.rcl === latest.rcl);
+  let progressPerTick = 0;
+  let secondsPerTick = 3.8;
+
+  if (sameRcl.length >= 2) {
+    const first = sameRcl[0];
+    const last = sameRcl[sameRcl.length - 1];
+    const tickDelta = last.tick - first.tick;
+    const progDelta = last.controllerProgress - first.controllerProgress;
+    const timeDeltaSec =
+      (new Date(last.observedAt).getTime() -
+        new Date(first.observedAt).getTime()) /
+      1000;
+    if (tickDelta > 0 && progDelta > 0) {
+      progressPerTick = Math.round((progDelta / tickDelta) * 100) / 100;
+    }
+    if (tickDelta > 0 && timeDeltaSec > 0) {
+      secondsPerTick = Math.min(8, Math.max(0.5, timeDeltaSec / tickDelta));
+    }
+  }
+
+  const remaining = Math.max(0, total - latest.controllerProgress);
+  const etaTicks =
+    progressPerTick > 0 ? Math.round(remaining / progressPerTick) : null;
+  const etaFormatted =
+    etaTicks !== null
+      ? formatEtaDuration(etaTicks * secondsPerTick)
+      : "Calculando...";
+
+  return {
+    rcl: latest.rcl,
+    nextRcl: latest.rcl + 1,
+    progress: latest.controllerProgress,
+    total,
+    percent,
+    progressPerTick,
+    etaTicks,
+    etaFormatted,
+  };
+}
+
   const snapshots = [...snapshotsDesc].reverse();
   const latestSnapshot = snapshotsDesc[0] ?? null;
+  const rclProgress = buildRclProgressMeta(snapshots, latestSnapshot);
+
+  // Detecta alerta de hostil recente (últimos 400 ticks) ou sala remota sob ataque
+  const latestTick = latestSnapshot?.tick ?? 0;
+  const recentHostileEvent = events.find(
+    (e) =>
+      (e.kind === "HOSTILE_DETECTED" || e.kind === "SAFE_MODE_ACTIVATED") &&
+      latestTick - e.tick <= 400,
+  );
+  const infraObj = (latestSnapshot?.infrastructure ?? null) as Record<
+    string,
+    unknown
+  > | null;
+  const remoteList = Array.isArray(infraObj?.remoteRooms)
+    ? (infraObj.remoteRooms as Array<{
+        room: string;
+        reservationTicks: number;
+        hostileActive: boolean;
+      }>)
+    : [];
+  const remoteUnderAttack = remoteList.find((r) => r.hostileActive);
+  const hostileAlert = remoteUnderAttack
+    ? {
+        active: true,
+        kind: "REMOTE_ATTACK",
+        room: remoteUnderAttack.room,
+        message: `HOSTIL ATIVO em ${remoteUnderAttack.room} (remoteDefender despachado)`,
+      }
+    : recentHostileEvent
+      ? {
+          active: true,
+          kind: recentHostileEvent.kind,
+          room: activeColony?.room ?? "",
+          message:
+            recentHostileEvent.kind === "SAFE_MODE_ACTIVATED"
+              ? `SAFE MODE ATIVO em ${activeColony?.room ?? "sala"} (Tick ${recentHostileEvent.tick})`
+              : `HOSTIL recente em ${activeColony?.room ?? "sala"} (Tick ${recentHostileEvent.tick})`,
+        }
+      : { active: false, kind: null, room: null, message: "" };
   const mmoWriteActive =
     configuredMode === "MMO" &&
     process.env.SCREEPS_MMO_WRITE_ENABLED?.trim().toLowerCase() === "true" &&
@@ -214,7 +359,16 @@ async function buildOverview(prisma: PrismaClient) {
     configuredMode,
     mmoWriteActive,
     activeColony,
+    colonies: envColonies.map((c) => ({
+      id: c.id,
+      room: c.room,
+      shard: c.shard,
+      name: c.name,
+      environment: c.environment,
+    })),
+    hostileAlert,
     latestSnapshot,
+    rclProgress,
     snapshots,
     syncSessions,
     events,
@@ -260,7 +414,9 @@ export function createLabHttpServer(prisma: PrismaClient): http.Server {
       }
 
       if (method === "GET" && pathname === "/api/overview") {
-        const overview = await buildOverview(prisma);
+        const requestedColonyId =
+          parsedUrl.searchParams.get("colonyId")?.trim() || undefined;
+        const overview = await buildOverview(prisma, requestedColonyId);
         sendJson(res, 200, overview);
         return;
       }

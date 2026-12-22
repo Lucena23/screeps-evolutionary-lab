@@ -230,7 +230,7 @@ function findRemoteWorkNeeded(
     const desiredMiners = Math.max(1, Math.min(2, discoveredSources.length || 1));
 
     const activeMiners: Creep[] = [];
-    let activeHaulers = 0;
+    const activeHaulers: Creep[] = [];
     for (const name in Game.creeps) {
       const c = Game.creeps[name];
       if (c.memory.targetRoom !== targetRoom) continue;
@@ -243,7 +243,7 @@ function findRemoteWorkNeeded(
         c.memory.role === "remoteHauler" &&
         (c.ticksToLive === undefined || c.ticksToLive >= 60)
       ) {
-        activeHaulers += 1;
+        activeHaulers.push(c);
       }
     }
 
@@ -259,8 +259,25 @@ function findRemoteWorkNeeded(
       return { role: "remoteMiner", targetRoom, sourceId: freeSourceId };
     }
 
-    if (activeHaulers < activeMiners.length) {
-      return { role: "remoteHauler", targetRoom };
+    if (activeHaulers.length < activeMiners.length) {
+      // Atribui cada remoteHauler a uma Source específica para evitar que 2 haulers disputem a mesma pilha
+      let freeHaulerSourceId: Id<Source> | undefined;
+      for (const miner of activeMiners) {
+        const sid = miner.memory.sourceId;
+        if (!sid) continue;
+        const alreadyCovered = activeHaulers.some(
+          (h) => h.memory.sourceId === sid,
+        );
+        if (!alreadyCovered) {
+          freeHaulerSourceId = sid;
+          break;
+        }
+      }
+      return {
+        role: "remoteHauler",
+        targetRoom,
+        sourceId: freeHaulerSourceId,
+      };
     }
   }
 

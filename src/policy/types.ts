@@ -61,12 +61,21 @@ export interface TelemetryEventRecord {
   readonly payload: Record<string, unknown>;
 }
 
+export interface RemoteRoomSummary {
+  readonly room: string;
+  readonly reservationTicks: number;
+  readonly hostileActive: boolean;
+}
+
 export interface ColonyInfrastructureSummary {
   readonly extensions: number;
   readonly containers: number;
   readonly towers: number;
+  readonly links: number;
   readonly hasStorage: boolean;
+  readonly storageEnergy: number;
   readonly staticMiningActive: boolean;
+  readonly remoteRooms: RemoteRoomSummary[];
 }
 
 export interface ColonySnapshotPayload {
