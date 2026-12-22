@@ -1,6 +1,6 @@
 # CHECKLIST — Plano de Execução e Estado Real
 
-**Data:** 21/12/2026 · **Versão:** 0.5.0
+**Data:** 21/12/2026 · **Versão:** 0.6.0
 
 ## Fase 0 — Fundação de Ambiente (Concluída)
 - [x] **F0.1** Pesquisa científica inicial e definição de persistência (`ADR-001`: PostgreSQL + Docker + Prisma 7).
@@ -39,9 +39,9 @@
 - [x] **F5.4** Comparador Científico A/B (`apps/lab-server/src/analytics/policy-comparator.ts`) + **Placar Científico de Versões** na aba *Cérebro Evolutivo* validado ao vivo (`v0.2.12` vs `v0.2.11` vs `v0.2.0`).
 - [x] **F5.5** Preparação RCL 4 + Deploy em 1 clique: `Storage` bidirecional (`hauler.ts`), estradas logísticas graduais e `PathFinder` anti-rocha (`room-planner.ts`), script `npm run deploy:mmo`, `SCREEPS_WORLD_DeployMMO.bat` e botão **`Enviar Código MMO`** (`POST /api/deploy/mmo`).
 
-## Fase 6 — Fortaleza Inteligente & Expansão RCL 5+ (Em andamento — v0.5.0)
+## Fase 6 — Fortaleza Inteligente & Expansão RCL 5+ (Em andamento — v0.6.0)
 - [x] **F6.1** **Muralha de gargalos com Ramparts guiada por Flags (`RAMPART*`):** `room-planner.ts` lê flags `RAMPART*`, planta Ramparts automaticamente nos corredores marcados entre rochas e remove a flag ao iniciar a obra.
 - [x] **F6.2** **Defesa tática em Ramparts:** `defender.ts` posiciona-se sobre a Rampart adjacente ao invasor para atacar protegido e recua para Rampart quando `< 50%` HP para cura da Tower.
-- [ ] **F6.3** **Infraestrutura RCL 5–6 (`2ª Tower` + `30 Extensions` já prontas no planner; pendente `Links` e `Terminal`):** adicionar par de `Links` (Source → Storage/Controller) e `Terminal`/mineração de `Utrium (U)`.
-- [ ] **F6.4** **Expansão GCL 2 (Reserva automática de `W4S57` ativa via `reserver.ts`; pendente `claim`/bootstrap da 2ª sala ao bater GCL 2).**
+- [x] **F6.3 (RCL 5)** **Infraestrutura RCL 5 (`2ª Tower`, `30 Extensions` e par de `Links` Storage → Controller):** planejador, `link-manager.ts`, `hauler.ts` e `shared.ts` prontos para ativar automaticamente ao bater RCL 5 *(pendente apenas `Terminal`/Extrator de `Utrium` para o RCL 6)*.
+- [x] **F6.4 (Fase 1)** **Reserva + Remote Mining em `W4S57`:** `reserver.ts`, `remote-miner.ts` e `remote-hauler.ts` operando sobre `W4S57` trazendo energia para o `Storage` de `W3S57` *(pendente `claim`/bootstrap da 2ª colônia ao bater GCL 2)*.
 - [ ] **F6.5** **Ponte evolutiva para o AKSURIM ORION (Projeto 2.0):** conectar o núcleo cognitivo agnóstico do ORION em modo read-only sobre os dados reais de `W3S57` no PostgreSQL (`screeps_world_dev`).

@@ -5,7 +5,10 @@ export type CreepRole =
   | "miner"
   | "hauler"
   | "defender"
-  | "reserver";
+  | "reserver"
+  | "remoteMiner"
+  | "remoteHauler"
+  | "remoteDefender";
 
 export type WorkerBodyProfile = "BALANCED" | "WORK_HEAVY" | "CARRY_HEAVY";
 
@@ -161,6 +164,10 @@ export interface AksurimMemoryState {
   roomReservations?: Record<
     string,
     { ticksRemaining: number; observedAtTick: number }
+  >;
+  remoteRooms?: Record<
+    string,
+    { lastHostileTick: number; hostileActive?: boolean; sourceIds: string[] }
   >;
 }
 

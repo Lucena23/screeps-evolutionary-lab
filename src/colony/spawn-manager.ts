@@ -7,6 +7,9 @@ import {
   buildDefenderBody,
   buildHaulerBody,
   buildMinerBody,
+  buildRemoteDefenderBody,
+  buildRemoteHaulerBody,
+  buildRemoteMinerBody,
   buildReserverBody,
   buildWorkerBody,
   calculateBodyCost,
@@ -29,6 +32,9 @@ export function countRoomCreeps(roomName: string): Record<CreepRole, number> {
     hauler: 0,
     defender: 0,
     reserver: 0,
+    remoteMiner: 0,
+    remoteHauler: 0,
+    remoteDefender: 0,
   };
 
   for (const name in Game.creeps) {
@@ -98,6 +104,62 @@ function getReserveTargets(homeRoom: string): string[] {
   return targets;
 }
 
+function isRemoteRoomThreatened(
+  state: AksurimMemoryState,
+  targetRoom: string,
+): boolean {
+  const remoteMeta = state.remoteRooms?.[targetRoom];
+  if (!remoteMeta) {
+    return false;
+  }
+  if (remoteMeta.hostileActive === true) {
+    return true;
+  }
+  // Também cobre hostis vistos recentemente antes de hostileActive ser limpo
+  if (
+    remoteMeta.hostileActive !== false &&
+    Game.time - remoteMeta.lastHostileTick < 1500
+  ) {
+    return true;
+  }
+  return Game.time - remoteMeta.lastHostileTick < 300;
+}
+
+function findRemoteRoomUnderAttack(
+  room: Room,
+  state: AksurimMemoryState,
+): string | null {
+  if (room.energyCapacityAvailable < 650) {
+    return null;
+  }
+
+  const targets = getReserveTargets(room.name);
+  for (const targetRoom of targets) {
+    if (!isRemoteRoomThreatened(state, targetRoom)) {
+      continue;
+    }
+
+    let hasRemoteDefender = false;
+    for (const name in Game.creeps) {
+      const c = Game.creeps[name];
+      if (
+        c.memory.role === "remoteDefender" &&
+        c.memory.targetRoom === targetRoom &&
+        (c.ticksToLive === undefined || c.ticksToLive >= 60)
+      ) {
+        hasRemoteDefender = true;
+        break;
+      }
+    }
+
+    if (!hasRemoteDefender) {
+      return targetRoom;
+    }
+  }
+
+  return null;
+}
+
 function findRoomNeedingReserver(
   room: Room,
   state: AksurimMemoryState,
@@ -108,6 +170,10 @@ function findRoomNeedingReserver(
 
   const targets = getReserveTargets(room.name);
   for (const targetRoom of targets) {
+    // Nunca envia reserver para sala remota com hostil ativo
+    if (isRemoteRoomThreatened(state, targetRoom)) {
+      continue;
+    }
     let hasActiveReserver = false;
     for (const name in Game.creeps) {
       const c = Game.creeps[name];
@@ -135,6 +201,66 @@ function findRoomNeedingReserver(
     );
     if (estimatedRemaining < RESERVE_REFILL_THRESHOLD_TICKS) {
       return targetRoom;
+    }
+  }
+
+  return null;
+}
+
+function findRemoteWorkNeeded(
+  room: Room,
+  state: AksurimMemoryState,
+): {
+  role: "remoteMiner" | "remoteHauler";
+  targetRoom: string;
+  sourceId?: Id<Source>;
+} | null {
+  if (!room.storage || room.energyCapacityAvailable < 1300) {
+    return null;
+  }
+
+  const targets = getReserveTargets(room.name);
+  for (const targetRoom of targets) {
+    if (isRemoteRoomThreatened(state, targetRoom)) {
+      continue;
+    }
+    const remoteMeta = state.remoteRooms?.[targetRoom];
+
+    const discoveredSources = remoteMeta?.sourceIds ?? [];
+    const desiredMiners = Math.max(1, Math.min(2, discoveredSources.length || 1));
+
+    const activeMiners: Creep[] = [];
+    let activeHaulers = 0;
+    for (const name in Game.creeps) {
+      const c = Game.creeps[name];
+      if (c.memory.targetRoom !== targetRoom) continue;
+      if (
+        c.memory.role === "remoteMiner" &&
+        (c.ticksToLive === undefined || c.ticksToLive >= 60)
+      ) {
+        activeMiners.push(c);
+      } else if (
+        c.memory.role === "remoteHauler" &&
+        (c.ticksToLive === undefined || c.ticksToLive >= 60)
+      ) {
+        activeHaulers += 1;
+      }
+    }
+
+    if (activeMiners.length < desiredMiners) {
+      let freeSourceId: Id<Source> | undefined;
+      for (const sid of discoveredSources) {
+        const taken = activeMiners.some((m) => m.memory.sourceId === sid);
+        if (!taken) {
+          freeSourceId = sid as Id<Source>;
+          break;
+        }
+      }
+      return { role: "remoteMiner", targetRoom, sourceId: freeSourceId };
+    }
+
+    if (activeHaulers < activeMiners.length) {
+      return { role: "remoteHauler", targetRoom };
     }
   }
 
@@ -203,10 +329,23 @@ export function runSpawnManager(
   } else if (counts.builder < targetBuilders) {
     desiredRole = "builder";
   } else if (hostilesCount === 0) {
-    const reserveTarget = findRoomNeedingReserver(room, state);
-    if (reserveTarget) {
-      desiredRole = "reserver";
-      assignedTargetRoom = reserveTarget;
+    const attackedRemote = findRemoteRoomUnderAttack(room, state);
+    if (attackedRemote) {
+      desiredRole = "remoteDefender";
+      assignedTargetRoom = attackedRemote;
+    } else {
+      const reserveTarget = findRoomNeedingReserver(room, state);
+      if (reserveTarget) {
+        desiredRole = "reserver";
+        assignedTargetRoom = reserveTarget;
+      } else {
+        const remoteJob = findRemoteWorkNeeded(room, state);
+        if (remoteJob) {
+          desiredRole = remoteJob.role;
+          assignedTargetRoom = remoteJob.targetRoom;
+          assignedSourceId = remoteJob.sourceId;
+        }
+      }
     }
   }
 
@@ -248,6 +387,15 @@ export function runSpawnManager(
       break;
     case "reserver":
       body = buildReserverBody(budget);
+      break;
+    case "remoteMiner":
+      body = buildRemoteMinerBody(budget);
+      break;
+    case "remoteHauler":
+      body = buildRemoteHaulerBody(budget);
+      break;
+    case "remoteDefender":
+      body = buildRemoteDefenderBody(budget);
       break;
     default:
       body = buildWorkerBody(budget, policy.workerBodyProfile, emergencyMode);

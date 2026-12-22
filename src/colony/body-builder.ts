@@ -110,6 +110,60 @@ export function buildReserverBody(energyBudget: number): BodyPartConstant[] {
   return [CLAIM, MOVE]; // 650 fallback
 }
 
+/**
+ * Remote Miner: 5 WORK (satura 100% da source), 1 CARRY (repara/constroi container) e 3 MOVE.
+ */
+export function buildRemoteMinerBody(energyBudget: number): BodyPartConstant[] {
+  if (energyBudget >= 700) {
+    return [WORK, WORK, WORK, WORK, WORK, CARRY, MOVE, MOVE, MOVE];
+  }
+  return [WORK, WORK, WORK, CARRY, MOVE, MOVE]; // 450 fallback
+}
+
+/**
+ * Remote Hauler: alta capacidade de carga 1:1 CARRY/MOVE (até 16 partes = 400 energia/viagem).
+ */
+export function buildRemoteHaulerBody(energyBudget: number): BodyPartConstant[] {
+  const body: BodyPartConstant[] = [];
+  let remaining = Math.min(energyBudget, 800);
+  while (remaining >= 100 && body.length + 2 <= 16) {
+    body.push(CARRY, MOVE);
+    remaining -= 100;
+  }
+  return body.length > 0 ? body : [CARRY, MOVE];
+}
+
+/**
+ * Remote Defender: 2 TOUGH + 4 ATTACK + 7 MOVE + 1 HEAL (940 energia) — move 1:1,
+ * abate NPC Invaders rapidamente e se cura sozinho entre ataques.
+ */
+export function buildRemoteDefenderBody(
+  energyBudget: number,
+): BodyPartConstant[] {
+  if (energyBudget >= 940) {
+    return [
+      TOUGH,
+      TOUGH,
+      ATTACK,
+      ATTACK,
+      ATTACK,
+      ATTACK,
+      MOVE,
+      MOVE,
+      MOVE,
+      MOVE,
+      MOVE,
+      MOVE,
+      MOVE,
+      HEAL,
+    ];
+  }
+  if (energyBudget >= 620) {
+    return [TOUGH, ATTACK, ATTACK, MOVE, MOVE, MOVE, MOVE, HEAL];
+  }
+  return [TOUGH, ATTACK, ATTACK, MOVE, MOVE, MOVE]; // 320 fallback
+}
+
 export function getEmergencyBodyCost(): number {
   return EMERGENCY_COST;
 }

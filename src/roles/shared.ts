@@ -15,6 +15,23 @@ export function updateWorkingState(creep: Creep): boolean {
  * depois containers/storage com saldo e por fim a Source mais próxima.
  */
 export function acquireEnergy(creep: Creep, reusePath: number): void {
+  // Prioridade 0 (RCL 5+): se houver Link carregado bem próximo (ex.: Controller Link), saca na hora
+  const nearbyLink = creep.pos.findInRange<StructureLink>(
+    FIND_MY_STRUCTURES,
+    5,
+    {
+      filter: (s) =>
+        s.structureType === STRUCTURE_LINK &&
+        s.store.getUsedCapacity(RESOURCE_ENERGY) >= 50,
+    },
+  )[0];
+  if (nearbyLink) {
+    if (creep.withdraw(nearbyLink, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+      creep.moveTo(nearbyLink, { reusePath });
+    }
+    return;
+  }
+
   const dropped = creep.pos.findClosestByPath(FIND_DROPPED_RESOURCES, {
     filter: (res) => res.resourceType === RESOURCE_ENERGY && res.amount >= 30,
   });
