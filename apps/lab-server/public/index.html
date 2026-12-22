@@ -39,7 +39,11 @@
         <div class="topbar-left">
           <span class="env-badge" id="env-badge">LABORATÓRIO PRIVADO</span>
           <div>
-            <h1 id="colony-heading">Colônia AksurimLab</h1>
+            <div class="colony-title-row">
+              <h1 id="colony-heading">Colônia AksurimLab</h1>
+              <select id="colony-selector" class="colony-select hidden" title="Alternar sala monitorada"></select>
+              <span id="hostile-alert-pill" class="alert-pill hidden">ALERTA HOSTIL</span>
+            </div>
             <p class="subtitle" id="last-sync-info">Aguardando leitura do PostgreSQL...</p>
           </div>
         </div>
@@ -67,6 +71,8 @@
             <div class="kpi-label">Tick / RCL</div>
             <div class="kpi-value" id="kpi-tick">--</div>
             <div class="kpi-sub" id="kpi-rcl">RCL -- · Progresso --</div>
+            <div class="progress-track progress-rcl"><div class="progress-fill progress-fill-rcl" id="rcl-bar"></div></div>
+            <div class="kpi-eta" id="kpi-rcl-eta">Próx. RCL: --</div>
           </div>
           <div class="card kpi-card">
             <div class="kpi-label">Energia da Sala</div>
@@ -83,6 +89,10 @@
             <div class="kpi-value" id="kpi-cpu">--</div>
             <div class="kpi-sub" id="kpi-bucket">Bucket: --</div>
           </div>
+        </div>
+
+        <div class="infra-strip" id="infra-strip">
+          <span class="infra-chip">Carregando infraestrutura e salas remotas...</span>
         </div>
 
         <div class="charts-grid">
@@ -141,7 +151,14 @@
         <div class="card">
           <div class="card-header">
             <h2>Feed Completo de Telemetria</h2>
-            <span class="card-tag">Deduplicado por (colonyId, streamEpoch, seq)</span>
+            <div class="event-filters" id="event-filters">
+              <button class="filter-chip active" data-filter="ALL">Todos</button>
+              <button class="filter-chip" data-filter="DECISIONS">Decisões</button>
+              <button class="filter-chip" data-filter="LEARNING">Aprendizado</button>
+              <button class="filter-chip" data-filter="COMMANDS">Comandos</button>
+              <button class="filter-chip" data-filter="INFRA">Infra</button>
+              <button class="filter-chip" data-filter="ALERTS">Alertas</button>
+            </div>
           </div>
           <div class="console-scroll console-lg">
             <div class="events-list" id="offline-events"></div>

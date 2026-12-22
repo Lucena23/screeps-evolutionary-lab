@@ -1,7 +1,27 @@
 const state = {
   autoSyncTimer: null,
   autoSyncIntervalMs: 15000,
+  selectedColonyId: "",
+  eventFilter: "ALL",
+  lastEvents: [],
 };
+
+function matchesEventFilter(kind, filter) {
+  if (filter === "ALL") return true;
+  if (filter === "DECISIONS") return kind === "DECISION_MADE";
+  if (filter === "LEARNING") return kind === "EXPERIENCE_EVALUATED";
+  if (filter === "COMMANDS") return kind === "POLICY_PROMOTED" || kind === "POLICY_ROLLED_BACK";
+  if (filter === "INFRA") return kind === "CONSTRUCTION_PLANNED" || kind === "ROOM_RESERVED" || kind === "CREEP_RECYCLED" || kind === "CREEP_SPAWNED";
+  if (filter === "ALERTS") return kind === "HOSTILE_DETECTED" || kind === "SAFE_MODE_ACTIVATED" || kind === "EMERGENCY_RECOVERY" || kind === "CONTROLLER_EMERGENCY" || kind === "LOW_BUCKET_MODE";
+  return true;
+}
+
+function renderFilteredOfflineEvents() {
+  const filtered = (state.lastEvents || []).filter((ev) =>
+    matchesEventFilter(ev.kind, state.eventFilter),
+  );
+  renderEvents("offline-events", filtered);
+}
 
 function $(id) {
   return document.getElementById(id);
@@ -158,6 +178,36 @@ function renderOverview(data) {
     ? `Colônia ${colony.name} · Sala ${colony.room}`
     : "Nenhuma colônia sincronizada";
 
+  // Seletor Multi-Sala (pronto para W3S57 + W4S57 + futuras salas GCL 2+)
+  const selector = $("colony-selector");
+  const colonies = data.colonies || [];
+  if (selector) {
+    if (colonies.length > 0) {
+      selector.classList.remove("hidden");
+      const currentId = colony ? colony.id : "";
+      state.selectedColonyId = currentId;
+      selector.innerHTML = colonies
+        .map(
+          (c) =>
+            `<option value="${escapeHtml(c.id)}" ${c.id === currentId ? "selected" : ""}>${escapeHtml(c.room)} (${escapeHtml(c.shard)})</option>`,
+        )
+        .join("");
+    } else {
+      selector.classList.add("hidden");
+    }
+  }
+
+  // Alerta pulsante no topo (Hostil local/remoto ou Safe Mode)
+  const alertPill = $("hostile-alert-pill");
+  if (alertPill) {
+    if (data.hostileAlert && data.hostileAlert.active) {
+      alertPill.textContent = data.hostileAlert.message || "ALERTA DE SEGURANÇA";
+      alertPill.classList.remove("hidden");
+    } else {
+      alertPill.classList.add("hidden");
+    }
+  }
+
   $("last-sync-info").textContent = snap
     ? `Último snapshot observado em ${formatDate(snap.observedAt)} (Tick ${snap.tick})`
     : "Clique em Sincronizar Agora para ler os dados do servidor privado.";
@@ -166,9 +216,21 @@ function renderOverview(data) {
 
   // KPIs
   $("kpi-tick").textContent = snap ? `#${snap.tick}` : "--";
-  $("kpi-rcl").textContent = snap
-    ? `RCL ${snap.rcl} · Progresso ${snap.controllerProgress}`
-    : "RCL --";
+  const rclMeta = data.rclProgress;
+  if (snap && rclMeta && rclMeta.total > 0) {
+    $("kpi-rcl").textContent = `RCL ${rclMeta.rcl} · ${rclMeta.percent.toFixed(1)}% (${rclMeta.progress.toLocaleString("pt-BR")} / ${rclMeta.total.toLocaleString("pt-BR")})`;
+    $("rcl-bar").style.width = `${rclMeta.percent}%`;
+    const rateTxt = rclMeta.progressPerTick > 0 ? `+${rclMeta.progressPerTick.toFixed(1)}/tick · ` : "";
+    $("kpi-rcl-eta").textContent = `RCL ${rclMeta.nextRcl} em ${rclMeta.etaFormatted} (${rateTxt}${rclMeta.etaTicks ? rclMeta.etaTicks.toLocaleString("pt-BR") + "t" : "--"})`;
+  } else if (snap) {
+    $("kpi-rcl").textContent = `RCL ${snap.rcl} · Progresso ${snap.controllerProgress}`;
+    $("rcl-bar").style.width = snap.rcl >= 8 ? "100%" : "0%";
+    $("kpi-rcl-eta").textContent = snap.rcl >= 8 ? "Nível máximo atingido" : "Calculando ritmo...";
+  } else {
+    $("kpi-rcl").textContent = "RCL --";
+    $("rcl-bar").style.width = "0%";
+    $("kpi-rcl-eta").textContent = "Próx. RCL: --";
+  }
 
   if (snap) {
     $("kpi-energy").textContent = `${snap.energyAvailable} / ${snap.energyCapacity}`;
@@ -191,15 +253,48 @@ function renderOverview(data) {
   $("kpi-bucket").textContent =
     snap && snap.bucket != null ? `Bucket: ${snap.bucket} / 10000` : "Bucket: --";
 
+  // Faixa de Infraestrutura & Salas Remotas
+  const infraStrip = $("infra-strip");
+  if (infraStrip) {
+    const infra = snap && snap.infrastructure ? snap.infrastructure : null;
+    if (!infra) {
+      infraStrip.innerHTML = `<span class="infra-chip">Aguardando telemetria de infraestrutura...</span>`;
+    } else {
+      const chips = [
+        `<span class="infra-chip"><strong>Extensions:</strong> ${escapeHtml(infra.extensions ?? 0)}</span>`,
+        `<span class="infra-chip"><strong>Towers:</strong> ${escapeHtml(infra.towers ?? 0)}</span>`,
+        `<span class="infra-chip"><strong>Containers:</strong> ${escapeHtml(infra.containers ?? 0)}</span>`,
+        `<span class="infra-chip"><strong>Links:</strong> ${escapeHtml(infra.links ?? 0)}</span>`,
+        infra.hasStorage
+          ? `<span class="infra-chip infra-chip-ok"><strong>Storage:</strong> ${Number(infra.storageEnergy ?? 0).toLocaleString("pt-BR")} E</span>`
+          : `<span class="infra-chip"><strong>Storage:</strong> Ausente/Em obra</span>`,
+      ];
+      const remotes = Array.isArray(infra.remoteRooms) ? infra.remoteRooms : [];
+      for (const r of remotes) {
+        if (r.hostileActive) {
+          chips.push(
+            `<span class="infra-chip infra-chip-danger"><strong>Remota ${escapeHtml(r.room)}:</strong> SOB ATAQUE (Defesa ativa)</span>`,
+          );
+        } else {
+          chips.push(
+            `<span class="infra-chip infra-chip-remote"><strong>Remota ${escapeHtml(r.room)}:</strong> Reservada (~${Number(r.reservationTicks ?? 0).toLocaleString("pt-BR")}t) · SEGURA</span>`,
+          );
+        }
+      }
+      infraStrip.innerHTML = chips.join("");
+    }
+  }
+
   // Gráficos
   $("snapshots-count").textContent = `${(data.snapshots || []).length} pontos`;
   renderLineChart("chart-energy", data.snapshots, "energyAvailable", "#38bdf8", " E");
   renderLineChart("chart-cpu", data.snapshots, "cpuUsed", "#22c55e", " CPU");
 
   // Eventos
-  $("events-count").textContent = `${(data.events || []).length} eventos`;
-  renderEvents("cockpit-events", (data.events || []).slice(0, 12));
-  renderEvents("offline-events", data.events || []);
+  state.lastEvents = data.events || [];
+  $("events-count").textContent = `${state.lastEvents.length} eventos`;
+  renderEvents("cockpit-events", state.lastEvents.slice(0, 12));
+  renderFilteredOfflineEvents();
 
   // Sessões de sync
   const sessionsBody = $("sync-sessions-body");
@@ -495,7 +590,10 @@ async function triggerAnalysis(mode) {
 
 async function fetchOverview() {
   try {
-    const res = await fetch("/api/overview");
+    const query = state.selectedColonyId
+      ? `?colonyId=${encodeURIComponent(state.selectedColonyId)}`
+      : "";
+    const res = await fetch(`/api/overview${query}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     renderOverview(data);
@@ -573,6 +671,24 @@ document.addEventListener("DOMContentLoaded", () => {
   $("btn-sync").addEventListener("click", () => void triggerSync());
   if ($("btn-deploy-mmo")) {
     $("btn-deploy-mmo").addEventListener("click", () => void triggerDeployMmo());
+  }
+  if ($("colony-selector")) {
+    $("colony-selector").addEventListener("change", (ev) => {
+      state.selectedColonyId = ev.target.value;
+      void fetchOverview();
+    });
+  }
+  if ($("event-filters")) {
+    $("event-filters").addEventListener("click", (ev) => {
+      const chip = ev.target.closest("button[data-filter]");
+      if (!chip) return;
+      document
+        .querySelectorAll("#event-filters .filter-chip")
+        .forEach((b) => b.classList.remove("active"));
+      chip.classList.add("active");
+      state.eventFilter = chip.dataset.filter || "ALL";
+      renderFilteredOfflineEvents();
+    });
   }
   $("btn-analyze-mock").addEventListener("click", () => void triggerAnalysis("mock"));
   $("btn-analyze-live").addEventListener("click", () => void triggerAnalysis("live"));

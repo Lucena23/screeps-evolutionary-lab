@@ -189,9 +189,44 @@ export function loop(): void {
       const towersCount = myStructures.filter(
         (s) => s.structureType === STRUCTURE_TOWER,
       ).length;
+      const linksCount = myStructures.filter(
+        (s) => s.structureType === STRUCTURE_LINK,
+      ).length;
       const containersCount = room.find(FIND_STRUCTURES, {
         filter: (s) => s.structureType === STRUCTURE_CONTAINER,
       }).length;
+      const storageEnergy = room.storage
+        ? room.storage.store.getUsedCapacity(RESOURCE_ENERGY)
+        : 0;
+
+      const remoteRoomsSummary: Array<{
+        room: string;
+        reservationTicks: number;
+        hostileActive: boolean;
+      }> = [];
+      const seenRemote: Record<string, boolean> = {};
+      if (state.roomReservations) {
+        for (const rName in state.roomReservations) {
+          seenRemote[rName] = true;
+        }
+      }
+      if (state.remoteRooms) {
+        for (const rName in state.remoteRooms) {
+          seenRemote[rName] = true;
+        }
+      }
+      for (const rName in seenRemote) {
+        const resRec = state.roomReservations?.[rName];
+        const remRec = state.remoteRooms?.[rName];
+        const estTicks = resRec
+          ? Math.max(0, resRec.ticksRemaining - (Game.time - resRec.observedAtTick))
+          : 0;
+        remoteRoomsSummary.push({
+          room: rName,
+          reservationTicks: estTicks,
+          hostileActive: Boolean(remRec?.hostileActive),
+        });
+      }
 
       flushTelemetrySnapshot(state, {
         schemaVersion: 1,
@@ -212,8 +247,11 @@ export function loop(): void {
           extensions: extensionsCount,
           containers: containersCount,
           towers: towersCount,
+          links: linksCount,
           hasStorage: Boolean(room.storage),
+          storageEnergy,
           staticMiningActive: spawnEval.staticMiningActive,
+          remoteRooms: remoteRoomsSummary,
         },
         cpuUsed: Math.round(Game.cpu.getUsed() * 100) / 100,
         cpuLimit: Game.cpu.limit,

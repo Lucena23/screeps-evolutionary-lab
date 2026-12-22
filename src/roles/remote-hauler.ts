@@ -51,10 +51,18 @@ export function runRemoteHaulerRole(
       return;
     }
 
-    // Prioridade 1: energia caída no chão pelo remoteMiner
-    const dropped = creep.room.find(FIND_DROPPED_RESOURCES, {
-      filter: (r) => r.resourceType === RESOURCE_ENERGY && r.amount >= 50,
-    });
+    const assignedSource = creep.memory.sourceId
+      ? Game.getObjectById(creep.memory.sourceId)
+      : null;
+
+    // Prioridade 1: energia caída no chão (filtrada pela Source dedicada quando atribuída)
+    const dropped = assignedSource
+      ? assignedSource.pos.findInRange(FIND_DROPPED_RESOURCES, 3, {
+          filter: (r) => r.resourceType === RESOURCE_ENERGY && r.amount >= 50,
+        })
+      : creep.room.find(FIND_DROPPED_RESOURCES, {
+          filter: (r) => r.resourceType === RESOURCE_ENERGY && r.amount >= 50,
+        });
     if (dropped.length > 0) {
       dropped.sort((a, b) => b.amount - a.amount);
       if (creep.pickup(dropped[0]) === ERR_NOT_IN_RANGE) {
@@ -63,12 +71,18 @@ export function runRemoteHaulerRole(
       return;
     }
 
-    // Prioridade 2: container remoto com energia
-    const containers = creep.room.find<StructureContainer>(FIND_STRUCTURES, {
-      filter: (s) =>
-        s.structureType === STRUCTURE_CONTAINER &&
-        s.store.getUsedCapacity(RESOURCE_ENERGY) >= 100,
-    });
+    // Prioridade 2: container remoto com energia (da Source dedicada quando atribuída)
+    const containers = assignedSource
+      ? assignedSource.pos.findInRange<StructureContainer>(FIND_STRUCTURES, 2, {
+          filter: (s) =>
+            s.structureType === STRUCTURE_CONTAINER &&
+            s.store.getUsedCapacity(RESOURCE_ENERGY) >= 100,
+        })
+      : creep.room.find<StructureContainer>(FIND_STRUCTURES, {
+          filter: (s) =>
+            s.structureType === STRUCTURE_CONTAINER &&
+            s.store.getUsedCapacity(RESOURCE_ENERGY) >= 100,
+        });
     if (containers.length > 0) {
       containers.sort(
         (a, b) =>
@@ -81,11 +95,14 @@ export function runRemoteHaulerRole(
       return;
     }
 
-    // Sem energia pronta ainda: sai da borda e aguarda próximo ao remoteMiner ou Source (evita ping-pong de borda)
+    // Sem energia pronta ainda: aguarda próximo à sua Source dedicada (evita ping-pong de borda e disputa)
     const activeMiner = creep.room.find(FIND_MY_CREEPS, {
-      filter: (c) => c.memory.role === "remoteMiner",
+      filter: (c) =>
+        c.memory.role === "remoteMiner" &&
+        (!creep.memory.sourceId || c.memory.sourceId === creep.memory.sourceId),
     })[0];
-    const waitTarget = activeMiner ?? creep.room.find(FIND_SOURCES)[0];
+    const waitTarget =
+      assignedSource ?? activeMiner ?? creep.room.find(FIND_SOURCES)[0];
     if (waitTarget && creep.pos.getRangeTo(waitTarget.pos) > 2) {
       creep.moveTo(waitTarget, { reusePath, range: 2 });
     } else if (
