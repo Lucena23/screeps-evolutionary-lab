@@ -68,3 +68,7 @@ Registro aditivo; não alterar entradas antigas. Correções e novas decisões e
 - **Fase 6 — Fortaleza Inteligente (`F6.1`, `F6.2`, preparo RCL 5):**
   - `src/colony/room-planner.ts`: suporte a Ramparts de gargalo guiadas por Flags (`RAMPART*`, removendo a flag ao plantar), além de 2ª Tower e até 30 Extensions automáticas no RCL 5.
   - `src/roles/defender.ts`: combate tático posicionado sobre Ramparts próprias adjacentes ao invasor e recuo automático para Rampart quando `< 50%` HP para receber cura da Tower.
+
+## 0.6.0 — 21/12/2026 — Remote Mining em W4S57 e Links Automáticos RCL 5
+- **Remote Mining em `W4S57` (`src/roles/remote-miner.ts`, `remote-hauler.ts`, `remote-defender.ts`, `reserver.ts`, `spawn-manager.ts`, `body-builder.ts`, `main.ts`):** coleta automatizada das 2 fontes da sala vizinha reservada (até `2 remoteMiner` + `2 remoteHauler` trazendo energia direto para o `Storage` de `W3S57`), proteção contra ping-pong de borda, bloqueio do `reserver` sob ameaça remota e **`remoteDefender`** automático (`2 TOUGH + 4 ATTACK + 7 MOVE + 1 HEAL`) para abater NPC Invaders / Invader Cores e liberar a retomada automática da sala remota.
+- **Links Automáticos RCL 5 (`src/colony/link-manager.ts`, `room-planner.ts`, `hauler.ts`, `shared.ts`):** auto-planner planta automaticamente `Storage Link` + `Controller Link` ao atingir RCL 5; `runRoomLinks` teletransporta energia (`>= 400`) direto para o Controller; `hauler` abastece o `Storage Link` quando `Storage >= 5000`; `upgraders` sacam diretamente do `Controller Link`.

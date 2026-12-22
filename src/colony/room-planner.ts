@@ -258,6 +258,11 @@ export function runRoomPlanner(
     }
   }
 
+  // Prioridade 1.8 (RCL 5+): par de Links (Storage Link -> Controller Link)
+  if (rcl >= 5 && room.storage && planRcl5Links(room, terrain, state, rcl)) {
+    return;
+  }
+
   // Prioridade 2 (RCL 2+): Extensions até o limite do RCL (máx. 30 até RCL 5)
   const rclLimit = CONTROLLER_STRUCTURES[STRUCTURE_EXTENSION][rcl] ?? 0;
   const targetExtensions = Math.min(rclLimit, 30);
@@ -482,6 +487,80 @@ function planCriticalRamparts(
         rcl,
       });
       return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Planeja automaticamente o par de Links do RCL 5:
+ * 1. Storage Link (distância 1-2 do Storage)
+ * 2. Controller Link (distância 2-3 do Controller)
+ */
+function planRcl5Links(
+  room: Room,
+  terrain: RoomTerrain,
+  state: AksurimMemoryState,
+  rcl: number,
+): boolean {
+  const storage = room.storage;
+  const controller = room.controller;
+  if (!storage || !controller) {
+    return false;
+  }
+
+  const maxLinks = Math.min(CONTROLLER_STRUCTURES[STRUCTURE_LINK][rcl] ?? 0, 2);
+  const existingLinks = room.find(FIND_MY_STRUCTURES, {
+    filter: (s) => s.structureType === STRUCTURE_LINK,
+  });
+  const pendingLinks = room.find(FIND_MY_CONSTRUCTION_SITES, {
+    filter: (s) => s.structureType === STRUCTURE_LINK,
+  });
+
+  if (existingLinks.length + pendingLinks.length >= maxLinks) {
+    return false;
+  }
+
+  const hasStorageLink =
+    existingLinks.some((l) => l.pos.inRangeTo(storage.pos, 2)) ||
+    pendingLinks.some((l) => l.pos.inRangeTo(storage.pos, 2));
+
+  if (!hasStorageLink) {
+    const spot = findCheckerboardSpot(room, terrain, storage.pos, 1, 2);
+    if (spot) {
+      const res = room.createConstructionSite(spot.x, spot.y, STRUCTURE_LINK);
+      if (res === OK) {
+        recordTelemetryEvent(state, room.name, "CONSTRUCTION_PLANNED", {
+          structureType: STRUCTURE_LINK,
+          role: "storage_link",
+          x: spot.x,
+          y: spot.y,
+          rcl,
+        });
+        return true;
+      }
+    }
+  }
+
+  const hasControllerLink =
+    existingLinks.some((l) => l.pos.inRangeTo(controller.pos, 3)) ||
+    pendingLinks.some((l) => l.pos.inRangeTo(controller.pos, 3));
+
+  if (!hasControllerLink) {
+    const spot = findCheckerboardSpot(room, terrain, controller.pos, 2, 3);
+    if (spot) {
+      const res = room.createConstructionSite(spot.x, spot.y, STRUCTURE_LINK);
+      if (res === OK) {
+        recordTelemetryEvent(state, room.name, "CONSTRUCTION_PLANNED", {
+          structureType: STRUCTURE_LINK,
+          role: "controller_link",
+          x: spot.x,
+          y: spot.y,
+          rcl,
+        });
+        return true;
+      }
     }
   }
 

@@ -2,6 +2,7 @@ import { L1_ADAPTIVE_POLICY } from "./policy/b0-default.js";
 import { runCognitiveCycle } from "./cognitive/learner-l1.js";
 import { logPeriodicStatus } from "./colony/console-logger.js";
 import { runRoomDefense } from "./colony/defense-manager.js";
+import { runRoomLinks } from "./colony/link-manager.js";
 import {
   cleanDeadCreepsMemory,
   ensureAksurimMemory,
@@ -20,6 +21,9 @@ import { runDefenderRole } from "./roles/defender.js";
 import { runHarvesterRole } from "./roles/harvester.js";
 import { runHaulerRole } from "./roles/hauler.js";
 import { runMinerRole } from "./roles/miner.js";
+import { runRemoteDefenderRole } from "./roles/remote-defender.js";
+import { runRemoteHaulerRole } from "./roles/remote-hauler.js";
+import { runRemoteMinerRole } from "./roles/remote-miner.js";
 import { runReserverRole } from "./roles/reserver.js";
 import { upgradeRoomController } from "./roles/shared.js";
 import { runUpgraderRole } from "./roles/upgrader.js";
@@ -61,6 +65,9 @@ export function loop(): void {
 
     // Defesa ativa: Towers + Safe Mode automático sob ameaça real ao Spawn
     const priorityHostile = runRoomDefense(room, hostiles, state);
+
+    // Links RCL 5+: teletransporte de energia Storage Link -> Controller Link
+    runRoomLinks(room);
 
     const constructionSites = room.find(FIND_CONSTRUCTION_SITES);
     const currentCounts = countRoomCreeps(room.name);
@@ -118,7 +125,12 @@ export function loop(): void {
         continue;
       }
 
-      if (creep.memory.role === "reserver") {
+      if (
+        creep.memory.role === "reserver" ||
+        creep.memory.role === "remoteMiner" ||
+        creep.memory.role === "remoteHauler" ||
+        creep.memory.role === "remoteDefender"
+      ) {
         continue;
       }
 
@@ -165,7 +177,10 @@ export function loop(): void {
         c.miner +
         c.hauler +
         c.defender +
-        c.reserver;
+        c.reserver +
+        c.remoteMiner +
+        c.remoteHauler +
+        c.remoteDefender;
 
       const myStructures = room.find(FIND_MY_STRUCTURES);
       const extensionsCount = myStructures.filter(
@@ -222,17 +237,23 @@ export function loop(): void {
         cognitive.activeAction,
         room.energyAvailable,
         room.energyCapacityAvailable,
-        `H:${c.harvester} M:${c.miner} HL:${c.hauler} U:${c.upgrader} B:${c.builder} D:${c.defender} R:${c.reserver}`,
+        `H:${c.harvester} M:${c.miner} HL:${c.hauler} U:${c.upgrader} B:${c.builder} D:${c.defender} R:${c.reserver} RM:${c.remoteMiner} RH:${c.remoteHauler} RD:${c.remoteDefender}`,
         Game.cpu.getUsed(),
       );
     }
   }
 
-  // Creeps inter-salas (ex.: Reserver atuando em W4S57 fora das salas controladas)
+  // Creeps inter-salas (Reserver, Remote Miner, Remote Hauler e Remote Defender operando em W4S57)
   for (const creepName in Game.creeps) {
     const creep = Game.creeps[creepName];
     if (creep.memory.role === "reserver") {
       runReserverRole(creep, basePolicy, state);
+    } else if (creep.memory.role === "remoteMiner") {
+      runRemoteMinerRole(creep, basePolicy, state);
+    } else if (creep.memory.role === "remoteHauler") {
+      runRemoteHaulerRole(creep, basePolicy, state);
+    } else if (creep.memory.role === "remoteDefender") {
+      runRemoteDefenderRole(creep, basePolicy, state);
     }
   }
 }

@@ -38,11 +38,21 @@ export function runHaulerRole(creep: Creep, policy: ColonyPolicyConfig): void {
       return;
     }
 
-    // Pulmão bidirecional (RCL 4+): saca do Storage quando Spawn, Extensions ou Tower precisam de recarga
+    // Pulmão bidirecional (RCL 4+): saca do Storage quando Spawn, Extensions, Tower ou Storage Link precisam
     const storage = creep.room.storage;
     if (storage && storage.store.getUsedCapacity(RESOURCE_ENERGY) >= 100) {
+      const storageLink =
+        storage.store.getUsedCapacity(RESOURCE_ENERGY) >= 5000
+          ? storage.pos.findInRange<StructureLink>(FIND_MY_STRUCTURES, 2, {
+              filter: (s) =>
+                s.structureType === STRUCTURE_LINK &&
+                s.store.getFreeCapacity(RESOURCE_ENERGY) >= 200,
+            })[0]
+          : undefined;
+
       const needsCriticalRefill =
         creep.room.energyAvailable < creep.room.energyCapacityAvailable ||
+        Boolean(storageLink) ||
         creep.room.find(FIND_MY_STRUCTURES, {
           filter: (s) =>
             s.structureType === STRUCTURE_TOWER &&
@@ -89,8 +99,27 @@ export function runHaulerRole(creep: Creep, policy: ColonyPolicyConfig): void {
     return;
   }
 
-  // Prioridade 3: Storage (RCL 4+)
+  // Prioridade 2.5 (RCL 5+): abastecer o Storage Link para teletransportar ao Controller
   const storage = creep.room.storage;
+  if (storage && storage.store.getUsedCapacity(RESOURCE_ENERGY) >= 5000) {
+    const storageLink = storage.pos.findInRange<StructureLink>(
+      FIND_MY_STRUCTURES,
+      2,
+      {
+        filter: (s) =>
+          s.structureType === STRUCTURE_LINK &&
+          s.store.getFreeCapacity(RESOURCE_ENERGY) >= 100,
+      },
+    )[0];
+    if (storageLink) {
+      if (creep.transfer(storageLink, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+        creep.moveTo(storageLink, { reusePath });
+      }
+      return;
+    }
+  }
+
+  // Prioridade 3: Storage (RCL 4+)
   if (storage && storage.store.getFreeCapacity(RESOURCE_ENERGY) > 0) {
     if (creep.transfer(storage, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
       creep.moveTo(storage, { reusePath });
