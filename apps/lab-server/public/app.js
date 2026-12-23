@@ -352,6 +352,65 @@ function renderOverview(data) {
     }
   }
 
+  // ORION Auditoria & FinOps
+  const audit = data.orionAudit;
+  if (audit && $("orion-imc-score")) {
+    const imc = audit.maturity;
+    $("orion-imc-score").textContent = `${imc.score} / ${imc.maxScore}`;
+    $("orion-imc-stage").textContent = imc.stage;
+    $("orion-imc-bar").style.width = `${Math.min(100, Math.round((imc.score / imc.maxScore) * 100))}%`;
+
+    $("orion-accuracy").textContent = `Q=${Number(audit.exploitativeAvgReward).toFixed(3)} vs Exp=${Number(audit.exploratoryAvgReward).toFixed(3)}`;
+    $("orion-override").textContent = `L1 superou B1: ${audit.l1OverrodeB1Count} vezes · ${audit.evaluatedDecisions} avaliadas`;
+
+    const fin = audit.finOps;
+    $("orion-cost-usd").textContent = `$${Number(fin.totalCostUsd).toFixed(4)}`;
+    $("orion-cost-brl").textContent = `≈ R$ ${Number(fin.totalCostBrl).toFixed(2).replace(".", ",")} · ${fin.liveCalls} reais (${fin.mockCalls} mock)`;
+    $("orion-budget-rem").textContent = `$${Number(fin.remainingBudgetUsd).toFixed(4)}`;
+    $("orion-budget-bar").style.width = `${Math.min(100, fin.budgetUsedPercent)}%`;
+    $("orion-tokens-total").textContent = `${(fin.totalPromptTokens + fin.totalCompletionTokens).toLocaleString("pt-BR")} tokens (${fin.budgetUsedPercent}% do teto $${fin.monthlyBudgetUsd})`;
+
+    $("orion-contexts-tag").textContent = `${audit.distinctContexts} contextos observados`;
+
+    const qBody = $("orion-quartiles-body");
+    qBody.innerHTML = (audit.quartiles || []).length
+      ? audit.quartiles
+          .map(
+            (q) => `
+            <tr>
+              <td><code>${escapeHtml(q.quartile)}</code></td>
+              <td>${escapeHtml(q.samples)}</td>
+              <td>#${escapeHtml(q.fromTick)} → #${escapeHtml(q.toTick)}</td>
+              <td class="${q.avgReward >= 0 ? "val-pos" : "val-neg"}">${Number(q.avgReward).toFixed(3)}</td>
+              <td>+${escapeHtml(q.avgProgress100t)}</td>
+              <td>${escapeHtml(q.emergencies)}</td>
+            </tr>
+          `,
+          )
+          .join("")
+      : `<tr><td colspan="6">Aguardando pelo menos 4 decisões avaliadas.</td></tr>`;
+
+    const renderAuditRows = (items) =>
+      items && items.length
+        ? items
+            .map(
+              (item) => `
+              <tr>
+                <td>#${escapeHtml(item.tick)}</td>
+                <td><code>${escapeHtml(item.contextKey)}</code></td>
+                <td><code>${escapeHtml(item.actionKey)}</code>${item.wasExploratory ? ' <span class="badge-explore">EXP</span>' : ""}</td>
+                <td class="${item.reward >= 0 ? "val-pos" : "val-neg"}">${Number(item.reward).toFixed(3)}</td>
+                <td>+${escapeHtml(item.deltaProgress)} / ${item.deltaEnergy >= 0 ? "+" : ""}${escapeHtml(item.deltaEnergy)}E</td>
+              </tr>
+            `,
+            )
+            .join("")
+        : `<tr><td colspan="5">Sem registros avaliados.</td></tr>`;
+
+    $("orion-worst-body").innerHTML = renderAuditRows(audit.worstDecisions);
+    $("orion-best-body").innerHTML = renderAuditRows(audit.bestDecisions);
+  }
+
   // Políticas
   const policiesBody = $("policies-body");
   if (!data.policies || data.policies.length === 0) {

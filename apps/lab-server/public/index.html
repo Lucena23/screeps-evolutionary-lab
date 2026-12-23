@@ -10,10 +10,10 @@
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-mark">SW</div>
+        <div class="brand-mark">OR</div>
         <div>
-          <div class="brand-title">SCREEPS WORLD</div>
-          <div class="brand-sub">Aksurim Evolutionary Lab</div>
+          <div class="brand-title">AKSURIM ORION</div>
+          <div class="brand-sub">Screeps Evolutionary Lab</div>
         </div>
       </div>
 
@@ -21,6 +21,7 @@
         <button class="nav-item active" data-tab="cockpit">Cockpit da Colônia</button>
         <button class="nav-item" data-tab="offline">Histórico Offline</button>
         <button class="nav-item" data-tab="evolution">Cérebro Evolutivo</button>
+        <button class="nav-item" data-tab="orion">ORION · Auditoria &amp; FinOps</button>
         <button class="nav-item" data-tab="deepseek">Consultor DeepSeek</button>
       </nav>
 
@@ -256,6 +257,100 @@
               </thead>
               <tbody id="decisions-body"></tbody>
             </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ABA 5: ORION AUDITORIA & FINOPS -->
+      <section class="tab-panel" id="tab-orion">
+        <div class="kpi-grid">
+          <div class="card kpi-card">
+            <div class="kpi-label">Índice de Maturidade (IMC)</div>
+            <div class="kpi-value" id="orion-imc-score">-- / 1000</div>
+            <div class="kpi-sub" id="orion-imc-stage">Calculando estágio evolutivo...</div>
+            <div class="progress-track progress-rcl"><div class="progress-fill progress-fill-imc" id="orion-imc-bar"></div></div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">Assertividade da IA (L1)</div>
+            <div class="kpi-value" id="orion-accuracy">--</div>
+            <div class="kpi-sub" id="orion-override">L1 superou B1: -- vezes</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">Investimento DeepSeek (FinOps)</div>
+            <div class="kpi-value" id="orion-cost-usd">$0.0000</div>
+            <div class="kpi-sub" id="orion-cost-brl">≈ R$ 0,00 · 0 chamadas reais</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">Saldo do Orçamento Mensal</div>
+            <div class="kpi-value" id="orion-budget-rem">$5.00</div>
+            <div class="progress-track progress-rcl"><div class="progress-fill" id="orion-budget-bar"></div></div>
+            <div class="kpi-eta" id="orion-tokens-total">0 tokens consumidos</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Evolução Cognitiva por Quartil (Q1 → Q4)</h2>
+            <span class="card-tag" id="orion-contexts-tag">0 contextos observados</span>
+          </div>
+          <div class="table-wrap console-scroll console-xs">
+            <table>
+              <thead>
+                <tr>
+                  <th>Quartil</th>
+                  <th>Decisões (n)</th>
+                  <th>Janela de Ticks</th>
+                  <th>Recompensa Média (Q)</th>
+                  <th>Progresso / 100t</th>
+                  <th>Emergências</th>
+                </tr>
+              </thead>
+              <tbody id="orion-quartiles-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="charts-grid">
+          <div class="card">
+            <div class="card-header">
+              <h2>Maiores Erros / Quedas (Auditoria)</h2>
+              <span class="card-tag">Menores recompensas reais</span>
+            </div>
+            <div class="table-wrap console-scroll console-sm">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Tick</th>
+                    <th>Contexto</th>
+                    <th>Ação</th>
+                    <th>Recompensa</th>
+                    <th>ΔProg / ΔE</th>
+                  </tr>
+                </thead>
+                <tbody id="orion-worst-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Melhores Acertos da IA</h2>
+              <span class="card-tag">Maiores recompensas reais</span>
+            </div>
+            <div class="table-wrap console-scroll console-sm">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Tick</th>
+                    <th>Contexto</th>
+                    <th>Ação</th>
+                    <th>Recompensa</th>
+                    <th>ΔProg / ΔE</th>
+                  </tr>
+                </thead>
+                <tbody id="orion-best-body"></tbody>
+              </table>
+            </div>
           </div>
         </div>
       </section>

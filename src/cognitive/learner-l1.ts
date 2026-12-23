@@ -25,6 +25,18 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /**
+ * Meta de progresso do Controller em 100 ticks calibrada pelo RCL atual.
+ * Evita saturação em 1.0 no RCL 4-8 para que o motor L1 continue diferenciando ações.
+ */
+function getProgressTargetForRcl(rcl: number): number {
+  if (rcl >= 5) return 1800;
+  if (rcl === 4) return 1400;
+  if (rcl === 3) return 900;
+  if (rcl === 2) return 450;
+  return 200;
+}
+
+/**
  * Executa o ciclo cognitivo B1 (Utility AI) + L1 (Aprendizado Incremental Contextual):
  * 1. Avalia recompensa atrasada de decisões pendentes após 100 ticks.
  * 2. Atualiza Q(contexto, ação) em Memory.aksurim.estimates.
@@ -58,15 +70,17 @@ export function runCognitiveCycle(
     const deltaEnergy = room.energyAvailable - pending.baselineEnergyAvailable;
     const capacity = Math.max(1, room.energyCapacityAvailable);
 
-    // Recompensa normalizada em [-1, +1]: premia progresso real do controller + saúde energética, penaliza emergência
-    const progressScore = clamp(deltaProgress / 250, 0, 1);
+    // Recompensa calibrada por RCL em [-1, +1]: evita saturação no RCL 4-8 e pondera obras ativas
+    const rcl = room.controller?.level ?? 1;
+    const progressTarget = getProgressTargetForRcl(rcl);
+    const isBuildingContext = pending.contextKey.indexOf("_BUILDING") !== -1;
+    const progressScore = clamp(deltaProgress / progressTarget, 0, 1);
     const energyScore = clamp(deltaEnergy / capacity, -0.5, 0.5);
     const emergencyPenalty = pending.hadEmergency ? 0.6 : 0;
-    const reward =
-      Math.round(
-        clamp(progressScore * 0.75 + energyScore * 0.35 - emergencyPenalty, -1, 1) *
-          1000,
-      ) / 1000;
+    const rawScore = isBuildingContext
+      ? progressScore * 0.5 + (energyScore + 0.5) * 0.5 - emergencyPenalty
+      : progressScore * 0.78 + energyScore * 0.32 - emergencyPenalty;
+    const reward = Math.round(clamp(rawScore, -1, 1) * 1000) / 1000;
 
     const estKey = makeEstimateKey(pending.contextKey, pending.actionKey);
     const current = state.estimates[estKey] ?? {

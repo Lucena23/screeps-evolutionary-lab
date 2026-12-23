@@ -81,3 +81,8 @@ Registro aditivo; não alterar entradas antigas. Correções e novas decisões e
   - Faixa de **Infraestrutura & Salas Remotas** no Cockpit (`Extensions`, `Towers`, `Containers`, `Links`, `Storage` em energia real e status de `W4S57`).
   - **Pill de Alerta pulsante** no topo quando houver hostil local/remoto ou `Safe Mode` ativo.
   - **Filtros rápidos por categoria** no Feed Completo de Telemetria (`Todos`, `Decisões`, `Aprendizado`, `Comandos`, `Infra`, `Alertas`).
+
+## 0.8.0 — 22/12/2026 — Nascimento do AKSURIM ORION (Fase 1: Auditoria Cognitiva, IMC, FinOps e Calibração L1)
+- **Calibração da régua `L1` para RCL 4–8 (`src/cognitive/learner-l1.ts`):** meta de progresso em 100 ticks agora escala dinamicamente por RCL (`200` → `450` → `900` → `1400` → `1800`) e pondera contextos `_BUILDING`, eliminando a saturação de recompensa no RCL 4+.
+- **Motor de Auditoria Cognitiva, IMC e FinOps (`apps/lab-server/src/analytics/ai-audit.ts`, `server.ts`):** calcula Índice de Maturidade Cognitiva (`IMC 0–1000` em 4 eixos reais), evolução por quartis (`Q1..Q4`), contagem de vezes em que `L1` superou `B1`, maiores erros/acertos e controle financeiro FinOps real do DeepSeek (`US$`, `R$`, tokens e saldo do orçamento mensal).
+- **Aba `ORION · Auditoria & FinOps` + Identidade AKSURIM ORION (`apps/lab-server/public/`):** nova tela dedicada no Centro de Comando exibindo IMC, FinOps, evolução trimestral e auditoria de erros/acertos.
