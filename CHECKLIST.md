@@ -1,6 +1,6 @@
 # CHECKLIST — Plano de Execução e Estado Real
 
-**Data:** 22/12/2026 · **Versão:** 0.7.0
+**Data:** 22/12/2026 · **Versão:** 0.8.0
 
 ## Fase 0 — Fundação de Ambiente (Concluída)
 - [x] **F0.1** Pesquisa científica inicial e definição de persistência (`ADR-001`: PostgreSQL + Docker + Prisma 7).
@@ -45,4 +45,10 @@
 - [x] **F6.3 (RCL 5)** **Infraestrutura RCL 5 (`2ª Tower`, `30 Extensions` e par de `Links` Storage → Controller):** planejador, `link-manager.ts`, `hauler.ts` e `shared.ts` prontos para ativar automaticamente ao bater RCL 5 *(pendente apenas `Terminal`/Extrator de `Utrium` para o RCL 6)*.
 - [x] **F6.4 (Fase 1)** **Reserva + Remote Mining dedicado + Remote Defender em `W4S57`:** `reserver.ts`, `remote-miner.ts`, `remote-hauler.ts` (com `sourceId` dedicado) e `remote-defender.ts` com auto-cura *(pendente `claim`/bootstrap da 2ª colônia ao bater GCL 2)*.
 - [x] **F6.5 (UI/UX)** **Mission Control Multi-Sala (`v0.7.0`):** seletor multi-sala na topbar (`?colonyId=`), card RCL com `%`/barra/ETA real, faixa de infraestrutura (`Storage`, `Links`, `Remota W4S57`), alerta pulsante de hostis e filtros rápidos no Histórico Offline.
+
+## Fase 7 — AKSURIM ORION (Nascimento da IA Curiosa e Evolutiva na Nuvem)
+- [x] **F7.1 (Fase 1 — `v0.8.0`)** **Auditoria Cognitiva Real + Índice de Maturidade (`IMC 0–1000`) + FinOps DeepSeek + Calibração `L1` RCL 4–8:** entregues em `src/cognitive/learner-l1.ts`, `apps/lab-server/src/analytics/ai-audit.ts` e aba `ORION · Auditoria & FinOps`.
+- [ ] **F7.2 (Fase 2)** **Motor de Surpresa Epistêmica + Grafo de Conhecimento (`OrionQuestion`, `OrionKnowledgeNode`, `OrionJournalEntry`) + Bot Telegram:** auto-questionamento emergente por surpresa estatística, consulta prévia à memória interna (\$0), estimativa de custo e aprovação via botões inline no Telegram.
+- [ ] **F7.3 (Fase 3)** **Redesign ORION Mission Control + Cérebro Neural Interativo + Sistema de Login:** Cérebro SVG reagindo em tempo real ao IMC/regiões cognitivas, Diário de Autocrítica e autenticação segura (`scrypt` + cookie `HttpOnly`).
+- [ ] **F7.4 (Fase 4)** **Deploy 100% Nuvem Gratuita (`Cloudflare Pages + Workers + Neon PostgreSQL`):** migração integral via `pg_dump` → Neon (preservando 100% do histórico) + subdomínio próprio + Cron Trigger 24/7.
 - [ ] **F6.5** **Ponte evolutiva para o AKSURIM ORION (Projeto 2.0):** conectar o núcleo cognitivo agnóstico do ORION em modo read-only sobre os dados reais de `W3S57` no PostgreSQL (`screeps_world_dev`).

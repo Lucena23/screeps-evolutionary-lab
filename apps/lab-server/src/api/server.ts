@@ -3,6 +3,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { runOfflineAiAnalysis } from "../ai/deepseek-advisor.js";
+import { buildOrionAuditReport } from "../analytics/ai-audit.js";
 import { buildPolicyComparison } from "../analytics/policy-comparator.js";
 import {
   decidePolicyProposal,
@@ -200,10 +201,10 @@ async function buildOverview(prisma: PrismaClient, requestedColonyId?: string) {
         })
       : [];
 
-  const policyComparison = await buildPolicyComparison(
-    prisma,
-    activeColony?.id ?? null,
-  );
+  const [policyComparison, orionAudit] = await Promise.all([
+    buildPolicyComparison(prisma, activeColony?.id ?? null),
+    buildOrionAuditReport(prisma, activeColony?.id ?? null),
+  ]);
 
 const RCL_PROGRESS_TOTAL: Record<number, number> = {
   1: 200,
@@ -374,6 +375,7 @@ function buildRclProgressMeta(
     events,
     policies,
     policyComparison,
+    orionAudit,
     decisions,
     strategyEstimates,
     analyses,
