@@ -6,6 +6,30 @@ import { runOfflineAiAnalysis } from "../ai/deepseek-advisor.js";
 import { buildOrionAuditReport } from "../analytics/ai-audit.js";
 import { buildPolicyComparison } from "../analytics/policy-comparator.js";
 import {
+  decideOrionQuestion,
+  scanForCuriosityQuestions,
+  type OrionQuestionDecisionAction,
+} from "../orion/curiosity-engine.js";
+import {
+  startOrionDaemon,
+  type OrionDaemonStatus,
+} from "../orion/daemon.js";
+import {
+  handleTelegramWebhookUpdate,
+  isTelegramConfigured,
+  sendOrionQuestionToTelegram,
+  startTelegramPolling,
+  type TelegramUpdatePayload,
+} from "../orion/telegram-bot.js";
+import {
+  buildClearSessionCookie,
+  buildSetSessionCookie,
+  getAuthenticatedUser,
+  isAuthEnabled,
+  isRequestHttps,
+  verifyCredentials,
+} from "./auth.js";
+import {
   decidePolicyProposal,
   type ProposalDecisionAction,
 } from "../ai/proposal-service.js";
@@ -14,7 +38,7 @@ import { createTelemetryAdapterFromEnv } from "../telemetry/adapter-factory.js";
 import { ingestTelemetry } from "../telemetry/ingest-service.js";
 
 const DEFAULT_HOST = "127.0.0.1";
-const DEFAULT_PORT = 4310;
+const DEFAULT_PORT = 4810;
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -49,11 +73,13 @@ function sendJson(
   res: http.ServerResponse,
   statusCode: number,
   body: unknown,
+  extraHeaders?: Record<string, string>,
 ): void {
   const payload = JSON.stringify(body);
   res.writeHead(statusCode, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
+    ...(extraHeaders ?? {}),
   });
   res.end(payload);
 }
@@ -94,7 +120,11 @@ function serveStaticFile(
   return true;
 }
 
-async function buildOverview(prisma: PrismaClient, requestedColonyId?: string) {
+async function buildOverview(
+  prisma: PrismaClient,
+  requestedColonyId?: string,
+  daemonStatus?: OrionDaemonStatus,
+) {
   const configuredMode =
     process.env.SCREEPS_SOURCE_MODE?.trim().toLowerCase() === "mmo"
       ? "MMO"
@@ -201,9 +231,29 @@ async function buildOverview(prisma: PrismaClient, requestedColonyId?: string) {
         })
       : [];
 
-  const [policyComparison, orionAudit] = await Promise.all([
+  const [
+    policyComparison,
+    orionAudit,
+    orionQuestions,
+    orionKnowledge,
+    orionJournal,
+  ] = await Promise.all([
     buildPolicyComparison(prisma, activeColony?.id ?? null),
     buildOrionAuditReport(prisma, activeColony?.id ?? null),
+    prisma.orionQuestion.findMany({
+      where: colonyFilter,
+      orderBy: { createdAt: "desc" },
+      take: 30,
+    }),
+    prisma.orionKnowledgeNode.findMany({
+      orderBy: [{ timesReferenced: "desc" }, { updatedAt: "desc" }],
+      take: 30,
+    }),
+    prisma.orionJournalEntry.findMany({
+      where: colonyFilter,
+      orderBy: { createdAt: "desc" },
+      take: 25,
+    }),
   ]);
 
 const RCL_PROGRESS_TOTAL: Record<number, number> = {
@@ -376,6 +426,12 @@ function buildRclProgressMeta(
     policies,
     policyComparison,
     orionAudit,
+    orionQuestions,
+    orionKnowledge,
+    orionJournal,
+    telegramConfigured: isTelegramConfigured(),
+    daemon: daemonStatus ?? null,
+    authEnabled: isAuthEnabled(),
     decisions,
     strategyEstimates,
     analyses,
@@ -397,28 +453,108 @@ function buildRclProgressMeta(
 
 export function createLabHttpServer(prisma: PrismaClient): http.Server {
   const adapter = createTelemetryAdapterFromEnv();
+  const stopTelegram = startTelegramPolling(prisma);
+  const daemon = startOrionDaemon(prisma, adapter);
 
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     const method = req.method ?? "GET";
     const parsedUrl = new URL(req.url ?? "/", `http://${DEFAULT_HOST}`);
     const pathname = parsedUrl.pathname;
 
     try {
+      // Rotas públicas (Healthcheck, Auth e Webhook Telegram)
       if (method === "GET" && pathname === "/api/health") {
         await prisma.$queryRaw`SELECT 1`;
         sendJson(res, 200, {
           ok: true,
           database: "connected",
           adapter: adapter.name,
+          authEnabled: isAuthEnabled(),
+          daemon: daemon.getStatus(),
           timestamp: new Date().toISOString(),
         });
         return;
       }
 
+      if (method === "GET" && pathname === "/api/auth/me") {
+        const user = getAuthenticatedUser(req);
+        sendJson(res, 200, {
+          ok: true,
+          authEnabled: isAuthEnabled(),
+          authenticated: Boolean(user),
+          username: user,
+        });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/auth/login") {
+        const body = await readJsonBody(req);
+        const username =
+          typeof body.username === "string" ? body.username.trim() : "";
+        const password =
+          typeof body.password === "string" ? body.password : "";
+
+        if (!verifyCredentials(username, password)) {
+          sendJson(res, 401, {
+            ok: false,
+            error: "Usuário ou senha inválidos.",
+          });
+          return;
+        }
+
+        const effectiveUser = username || "lucena";
+        const cookie = buildSetSessionCookie(effectiveUser, isRequestHttps(req));
+        sendJson(
+          res,
+          200,
+          { ok: true, authenticated: true, username: effectiveUser },
+          { "Set-Cookie": cookie },
+        );
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/auth/logout") {
+        const cookie = buildClearSessionCookie(isRequestHttps(req));
+        sendJson(res, 200, { ok: true }, { "Set-Cookie": cookie });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/telegram/webhook") {
+        const expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET?.trim();
+        if (expectedSecret) {
+          const provided = req.headers["x-telegram-bot-api-secret-token"];
+          if (provided !== expectedSecret) {
+            sendJson(res, 403, { ok: false, error: "Secret inválido." });
+            return;
+          }
+        }
+        const update = (await readJsonBody(req)) as TelegramUpdatePayload;
+        const handled = await handleTelegramWebhookUpdate(prisma, update);
+        sendJson(res, 200, { ok: true, handled });
+        return;
+      }
+
+      // Trava de autenticação para todas as demais rotas /api/*
+      if (pathname.startsWith("/api/")) {
+        const currentUser = getAuthenticatedUser(req);
+        if (!currentUser) {
+          sendJson(res, 401, {
+            ok: false,
+            authRequired: true,
+            error: "Autenticação necessária para acessar o ORION Mission Control.",
+          });
+          return;
+        }
+      }
+
       if (method === "GET" && pathname === "/api/overview") {
         const requestedColonyId =
           parsedUrl.searchParams.get("colonyId")?.trim() || undefined;
-        const overview = await buildOverview(prisma, requestedColonyId);
+        const overview = await buildOverview(
+          prisma,
+          requestedColonyId,
+          daemon.getStatus(),
+        );
         sendJson(res, 200, overview);
         return;
       }
@@ -426,10 +562,86 @@ export function createLabHttpServer(prisma: PrismaClient): http.Server {
       if (method === "POST" && pathname === "/api/sync") {
         const telemetry = await adapter.readTelemetry();
         const summary = await ingestTelemetry(prisma, telemetry);
-        const overview = await buildOverview(prisma);
+        const scan = await scanForCuriosityQuestions(prisma, summary.colonyId);
+        for (const q of scan.created) {
+          await sendOrionQuestionToTelegram(prisma, {
+            ...q,
+            colonyId: summary.colonyId,
+          }).catch(() => false);
+        }
+        const overview = await buildOverview(
+          prisma,
+          undefined,
+          daemon.getStatus(),
+        );
         sendJson(res, 200, {
           ok: true,
           summary,
+          curiosityCreated: scan.created.length,
+          overview,
+        });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/orion/curiosity/scan") {
+        const overviewPre = await buildOverview(prisma);
+        const colonyId = overviewPre.activeColony?.id ?? null;
+        const scan = await scanForCuriosityQuestions(prisma, colonyId);
+        let telegramSent = 0;
+        if (colonyId) {
+          for (const q of scan.created) {
+            const sent = await sendOrionQuestionToTelegram(prisma, {
+              ...q,
+              colonyId,
+            }).catch(() => false);
+            if (sent) telegramSent += 1;
+          }
+        }
+        const overview = await buildOverview(
+          prisma,
+          colonyId ?? undefined,
+          daemon.getStatus(),
+        );
+        sendJson(res, 200, {
+          ok: true,
+          created: scan.created.length,
+          resolvedByMemory: scan.resolvedByMemory,
+          telegramSent,
+          overview,
+        });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/orion/questions/decide") {
+        const body = await readJsonBody(req);
+        const questionId =
+          typeof body.questionId === "string" ? body.questionId.trim() : "";
+        const rawAction =
+          typeof body.action === "string" ? body.action.trim().toLowerCase() : "";
+
+        if (
+          !questionId ||
+          (rawAction !== "approve" &&
+            rawAction !== "reject" &&
+            rawAction !== "defer")
+        ) {
+          sendJson(res, 400, {
+            ok: false,
+            error:
+              "Informe questionId válido e action em: approve | defer | reject.",
+          });
+          return;
+        }
+
+        const result = await decideOrionQuestion(
+          prisma,
+          questionId,
+          rawAction as OrionQuestionDecisionAction,
+        );
+        const overview = await buildOverview(prisma);
+        sendJson(res, 200, {
+          ok: true,
+          result,
           overview,
         });
         return;
@@ -542,6 +754,13 @@ export function createLabHttpServer(prisma: PrismaClient): http.Server {
       });
     }
   });
+
+  server.on("close", () => {
+    stopTelegram();
+    daemon.stop();
+  });
+
+  return server;
 }
 
 export function getServerAddress(): { host: string; port: number } {

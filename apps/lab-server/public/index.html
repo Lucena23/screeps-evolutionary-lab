@@ -3,58 +3,86 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SCREEPS WORLD — Centro de Comando Evolutivo</title>
+  <title>AKSURIM ORION — Inteligência Evolutiva</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
+  <!-- LOGIN OVERLAY (ativado automaticamente quando ORION_AUTH_PASSWORD está configurado) -->
+  <div id="login-overlay" class="login-overlay hidden">
+    <div class="login-card">
+      <div class="login-brand">
+        <img src="/favicon.svg" alt="AKSURIM ORION" class="brand-logo-lg" />
+        <div>
+          <div class="login-title">AKSURIM ORION</div>
+          <div class="login-sub">Inteligência Evolutiva · Acesso Restrito</div>
+        </div>
+      </div>
+      <form id="login-form" class="login-form">
+        <label class="login-label">
+          Operador
+          <input type="text" id="login-user" class="login-input" autocomplete="username" placeholder="lucena" required />
+        </label>
+        <label class="login-label">
+          Chave de Acesso
+          <input type="password" id="login-pass" class="login-input" autocomplete="current-password" placeholder="••••••••" required />
+        </label>
+        <div id="login-error" class="login-error hidden"></div>
+        <button type="submit" id="btn-login-submit" class="btn-primary login-btn">Entrar no Mission Control</button>
+      </form>
+    </div>
+  </div>
+
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-mark">OR</div>
+        <img src="/favicon.svg" alt="AKSURIM ORION" class="brand-logo" />
         <div>
           <div class="brand-title">AKSURIM ORION</div>
-          <div class="brand-sub">Screeps Evolutionary Lab</div>
+          <div class="brand-sub">Aksurim Software · IA 24/7</div>
         </div>
       </div>
 
       <nav class="nav">
-        <button class="nav-item active" data-tab="cockpit">Cockpit da Colônia</button>
-        <button class="nav-item" data-tab="offline">Histórico Offline</button>
-        <button class="nav-item" data-tab="evolution">Cérebro Evolutivo</button>
-        <button class="nav-item" data-tab="orion">ORION · Auditoria &amp; FinOps</button>
-        <button class="nav-item" data-tab="deepseek">Consultor DeepSeek</button>
+        <button class="nav-item active" data-tab="orion">ORION · Consciência</button>
+        <button class="nav-item" data-tab="cockpit">Laboratório · Screeps</button>
+        <button class="nav-item" data-tab="evolution">Evolução &amp; Governança</button>
+        <button class="nav-item" data-tab="offline">Telemetria 24/7</button>
       </nav>
 
       <div class="sidebar-footer">
         <div class="infra-pill">
+          <span class="dot dot-ok" id="daemon-dot"></span>
+          <span id="daemon-status">Pulmão 24/7: ativo</span>
+        </div>
+        <div class="infra-pill">
           <span class="dot dot-ok" id="db-dot"></span>
           <span id="db-status">PostgreSQL conectado</span>
         </div>
-        <div class="meta-line">Loopback: <code>127.0.0.1:4310</code></div>
         <div class="meta-line" id="totals-mini">Carregando contagens...</div>
+        <button id="btn-logout" class="btn-logout hidden">Sair da Sessão</button>
       </div>
     </aside>
 
       <main class="main">
       <header class="topbar">
         <div class="topbar-left">
-          <span class="env-badge" id="env-badge">LABORATÓRIO PRIVADO</span>
+          <span class="env-badge" id="env-badge">LABORATÓRIO ATIVO</span>
           <div>
             <div class="colony-title-row">
-              <h1 id="colony-heading">Colônia AksurimLab</h1>
+              <h1 id="colony-heading">AKSURIM ORION</h1>
               <select id="colony-selector" class="colony-select hidden" title="Alternar sala monitorada"></select>
               <span id="hostile-alert-pill" class="alert-pill hidden">ALERTA HOSTIL</span>
             </div>
-            <p class="subtitle" id="last-sync-info">Aguardando leitura do PostgreSQL...</p>
+            <p class="subtitle" id="last-sync-info">Aguardando leitura do banco...</p>
           </div>
         </div>
 
         <div class="topbar-actions">
-          <label class="toggle-auto">
-            <input type="checkbox" id="auto-sync-toggle" />
-            <span id="auto-sync-label">Auto-sync (15s)</span>
-          </label>
-          <button class="btn-secondary" id="btn-deploy-mmo" title="Copia o dist/main.js compilado para a pasta local do cliente Screeps MMO">
+          <button class="btn-link-toggle link-on" id="btn-link-toggle" title="Liga ou pausa o vínculo autônomo 24/7 do ORION com o laboratório Screeps">
+            ● VÍNCULO SCREEPS: ATIVO
+          </button>
+          <button class="btn-secondary hidden" id="btn-deploy-mmo" title="Copia o dist/main.js compilado para a pasta local do cliente Screeps MMO">
             Enviar Código MMO
           </button>
           <button class="btn-primary" id="btn-sync">Sincronizar Agora</button>
@@ -65,8 +93,8 @@
 
       <div class="content-scroll">
 
-      <!-- ABA 1: COCKPIT -->
-      <section class="tab-panel active" id="tab-cockpit">
+      <!-- ABA 2: LABORATÓRIO SCREEPS -->
+      <section class="tab-panel" id="tab-cockpit">
         <div class="kpi-grid">
           <div class="card kpi-card">
             <div class="kpi-label">Tick / RCL</div>
@@ -259,10 +287,66 @@
             </table>
           </div>
         </div>
+        <div class="card">
+          <div class="card-header">
+            <h2>Fila de Governança de Propostas (Aceitar · Standby · Negar)</h2>
+            <span class="card-tag" id="proposals-count">0 propostas</span>
+          </div>
+          <div class="console-scroll console-md">
+            <div id="proposals-queue" class="proposals-queue"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Oráculo Externo sob Demanda (Histórico de Consultas)</h2>
+            <span class="card-tag" id="deepseek-badge">Oráculo em Standby</span>
+          </div>
+          <p class="body-text">
+            O ORION aciona o Oráculo autonomamente quando detecta dúvidas inéditas (com sua aprovação no Telegram ou na aba Consciência). Abaixo está o histórico auditável de consultas (<span id="analyses-count">0 análises</span>).
+          </p>
+          <div class="advisor-actions">
+            <button class="btn-secondary" id="btn-analyze-mock">Simulação Gratuita (Mock)</button>
+            <button class="btn-secondary" id="btn-analyze-live">Pedir 2ª Opinião Manual</button>
+          </div>
+          <div class="console-scroll console-md" style="margin-top:12px">
+            <div id="analyses-list" class="analyses-list"></div>
+          </div>
+        </div>
       </section>
 
-      <!-- ABA 5: ORION AUDITORIA & FINOPS -->
-      <section class="tab-panel" id="tab-orion">
+      <!-- ABA 1: ORION CONSCIÊNCIA (HOME PRINCIPAL) -->
+      <section class="tab-panel active" id="tab-orion">
+        <div class="card orion-hero-card">
+          <div class="orion-brain-stage">
+            <div id="orion-brain-svg" class="orion-brain-svg"></div>
+          </div>
+          <div class="orion-hero-info">
+            <div class="orion-hero-top">
+              <span class="orion-stage-pill" id="orion-brain-stage-pill">CARREGANDO CONSCIÊNCIA...</span>
+              <span class="orion-heartbeat-pill" id="orion-brain-heartbeat">Pulmão 24/7: --</span>
+            </div>
+            <h2 class="orion-hero-title">Cérebro Neural do AKSURIM ORION</h2>
+            <p class="orion-hero-desc" id="orion-brain-narrative">
+              A cor, a pulsação e as sinapses ativas refletem em tempo real o Índice de Maturidade Cognitiva (IMC), o Grafo de Conhecimento consolidado e as dúvidas em aberto.
+            </p>
+            <div class="orion-hero-metrics">
+              <div class="orion-mini-stat">
+                <span class="orion-mini-label">Sinapses (Nós)</span>
+                <strong id="orion-brain-nodes">0</strong>
+              </div>
+              <div class="orion-mini-stat">
+                <span class="orion-mini-label">Dúvidas Abertas</span>
+                <strong id="orion-brain-pending">0</strong>
+              </div>
+              <div class="orion-mini-stat">
+                <span class="orion-mini-label">Investido Total</span>
+                <strong id="orion-brain-spent">$0.0000</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div class="kpi-grid">
           <div class="card kpi-card">
             <div class="kpi-label">Índice de Maturidade (IMC)</div>
@@ -285,6 +369,52 @@
             <div class="kpi-value" id="orion-budget-rem">$5.00</div>
             <div class="progress-track progress-rcl"><div class="progress-fill" id="orion-budget-bar"></div></div>
             <div class="kpi-eta" id="orion-tokens-total">0 tokens consumidos</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Auditoria Científica dos 5 Eixos do IMC (Zero Inflação)</h2>
+            <span class="card-tag">Conhecimento armazenado = 0 pts · Só pontua validado na prática</span>
+          </div>
+          <div id="orion-imc-axes" class="imc-axes-grid"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Motor de Curiosidade do ORION (Dúvidas &amp; Aprovação de Custo)</h2>
+            <div class="event-filters">
+              <span class="card-tag" id="orion-telegram-tag">Telegram: Opcional</span>
+              <button class="btn-primary btn-xs" id="btn-orion-scan">Varredura de Curiosidade</button>
+            </div>
+          </div>
+          <p class="ab-reason">
+            O ORION detecta anomalias, ativos ociosos e novos marcos sozinho, consulta a própria memória ($0) antes de perguntar e pede sua aprovação (aqui ou no Telegram) com previsão de custo.
+          </p>
+          <div class="console-scroll console-md">
+            <div id="orion-questions-list" class="proposals-queue"></div>
+          </div>
+        </div>
+
+        <div class="charts-grid">
+          <div class="card">
+            <div class="card-header">
+              <h2>Grafo de Conhecimento do ORION</h2>
+              <span class="card-tag" id="orion-knowledge-count">0 nós consolidados</span>
+            </div>
+            <div class="console-scroll console-md">
+              <div id="orion-knowledge-list" class="analyses-list"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Diário de Consciência &amp; Autocrítica</h2>
+              <span class="card-tag" id="orion-journal-count">0 registros</span>
+            </div>
+            <div class="console-scroll console-md">
+              <div id="orion-journal-list" class="analyses-list"></div>
+            </div>
           </div>
         </div>
 
@@ -351,43 +481,6 @@
                 <tbody id="orion-best-body"></tbody>
               </table>
             </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ABA 4: CONSULTOR DEEPSEEK -->
-      <section class="tab-panel" id="tab-deepseek">
-        <div class="card">
-          <div class="card-header">
-            <h2>Módulo Analítico DeepSeek (Interno ao Backend)</h2>
-            <span class="card-tag" id="deepseek-badge">Modo Mock Seguro</span>
-          </div>
-          <p class="body-text">
-            O consultor lê o histórico real da sua colônia no PostgreSQL (snapshots, CPU, emergências e estimativas <code>L1</code>) e devolve um diagnóstico explicável + propostas estruturadas dentro das faixas seguras. Nunca executa código arbitrário no jogo.
-          </p>
-          <div class="advisor-actions">
-            <button class="btn-secondary" id="btn-analyze-mock">Gerar Diagnóstico (Mock Gratuito)</button>
-            <button class="btn-primary" id="btn-analyze-live">Consultar DeepSeek (API Real)</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <h2>Fila de Governança de Propostas (Aceitar · Standby · Negar)</h2>
-            <span class="card-tag" id="proposals-count">0 propostas</span>
-          </div>
-          <div class="console-scroll console-md">
-            <div id="proposals-queue" class="proposals-queue"></div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <h2>Histórico de Diagnósticos e Propostas (AiAnalysis)</h2>
-            <span class="card-tag" id="analyses-count">0 análises</span>
-          </div>
-          <div class="console-scroll console-md">
-            <div id="analyses-list" class="analyses-list"></div>
           </div>
         </div>
       </section>

@@ -66,6 +66,24 @@ export function runBuilderRole(creep: Creep, policy: ColonyPolicyConfig): void {
     return;
   }
 
+  // Modo Bombeiro sob ataque: se alguma Tower estiver crítica (< 200 E), abastece imediatamente
+  if (creep.room.find(FIND_HOSTILE_CREEPS).length > 0) {
+    const criticalTower = creep.pos.findClosestByPath<StructureTower>(
+      FIND_MY_STRUCTURES,
+      {
+        filter: (s) =>
+          s.structureType === STRUCTURE_TOWER &&
+          s.store.getUsedCapacity(RESOURCE_ENERGY) < 200,
+      },
+    );
+    if (criticalTower) {
+      if (creep.transfer(criticalTower, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+        creep.moveTo(criticalTower, { reusePath: 2 });
+      }
+      return;
+    }
+  }
+
   // Prioridade 1: reparar ramparts em risco, containers e estradas críticas
   const repairTarget = findCriticalRepairTarget(
     creep.room,

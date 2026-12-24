@@ -70,6 +70,8 @@ model Colony {
   decisions       Decision[]
   aiAnalyses      AiAnalysis[]
   policyProposals PolicyProposal[]
+  orionQuestions  OrionQuestion[]
+  orionJournal    OrionJournalEntry[]
 
   @@unique([environment, shard, room])
 }
@@ -260,4 +262,78 @@ model PolicyProposal {
   appliedPolicyVersion PolicyVersion? @relation(fields: [appliedPolicyVersionId], references: [id], onDelete: SetNull)
 
   @@index([colonyId, status, createdAt])
+}
+
+enum OrionQuestionStatus {
+  PENDING
+  APPROVED
+  ANSWERED
+  REJECTED
+  DEFERRED
+  RESOLVED_BY_MEMORY
+}
+
+enum OrionRoiStatus {
+  STORED
+  APPLIED
+  VALIDATED
+}
+
+model OrionQuestion {
+  id                    String              @id @default(cuid())
+  colonyId              String
+  topicKey              String
+  category              String
+  question              String
+  surpriseReason        String
+  surpriseScore         Float               @default(0.5)
+  estimatedInputTokens  Int                 @default(1400)
+  estimatedOutputTokens Int                 @default(450)
+  estimatedCostUsd      Float               @default(0.0008)
+  status                OrionQuestionStatus @default(PENDING)
+  telegramMessageId     String?
+  answerSummary         String?
+  actualInputTokens     Int                 @default(0)
+  actualOutputTokens    Int                 @default(0)
+  actualCostUsd         Float               @default(0)
+  roiStatus             OrionRoiStatus      @default(STORED)
+  decidedAt             DateTime?
+  answeredAt            DateTime?
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+
+  colony Colony @relation(fields: [colonyId], references: [id], onDelete: Cascade)
+
+  @@index([colonyId, status, createdAt])
+  @@index([topicKey])
+}
+
+model OrionKnowledgeNode {
+  id               String   @id @default(cuid())
+  topicKey         String   @unique
+  domain           String
+  title            String
+  summary          String
+  actionableRules  Json?
+  confidence       Float    @default(0.75)
+  timesReferenced  Int      @default(0)
+  sourceQuestionId String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([domain, updatedAt])
+}
+
+model OrionJournalEntry {
+  id        String   @id @default(cuid())
+  colonyId  String?
+  kind      String
+  title     String
+  content   String
+  metrics   Json?
+  createdAt DateTime @default(now())
+
+  colony Colony? @relation(fields: [colonyId], references: [id], onDelete: SetNull)
+
+  @@index([colonyId, createdAt])
 }

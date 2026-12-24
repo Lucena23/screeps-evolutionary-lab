@@ -8,8 +8,30 @@ import { updateWorkingState } from "./shared.js";
 export function runHaulerRole(creep: Creep, policy: ColonyPolicyConfig): void {
   const delivering = updateWorkingState(creep);
   const reusePath = policy.reusePathTicks;
+  const hasHostiles = creep.room.find(FIND_HOSTILE_CREEPS).length > 0;
 
   if (!delivering) {
+    // Modo Combate: saca direto do Storage (ao lado das Torres) para recarregar munição imediatamente
+    const storage = creep.room.storage;
+    if (
+      hasHostiles &&
+      storage &&
+      storage.store.getUsedCapacity(RESOURCE_ENERGY) >= 50
+    ) {
+      const needyTower = creep.room.find<StructureTower>(FIND_MY_STRUCTURES, {
+        filter: (s) =>
+          s.structureType === STRUCTURE_TOWER &&
+          s.store.getUsedCapacity(RESOURCE_ENERGY) <
+            s.store.getCapacity(RESOURCE_ENERGY) * 0.9,
+      })[0];
+      if (needyTower) {
+        if (creep.withdraw(storage, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+          creep.moveTo(storage, { reusePath: 2 });
+        }
+        return;
+      }
+    }
+
     const dropped = creep.pos.findClosestByPath(FIND_DROPPED_RESOURCES, {
       filter: (r) => r.resourceType === RESOURCE_ENERGY && r.amount >= 50,
     });
@@ -39,10 +61,9 @@ export function runHaulerRole(creep: Creep, policy: ColonyPolicyConfig): void {
     }
 
     // Pulmão bidirecional (RCL 4+): saca do Storage quando Spawn, Extensions, Tower ou Storage Link precisam
-    const storage = creep.room.storage;
     if (storage && storage.store.getUsedCapacity(RESOURCE_ENERGY) >= 100) {
       const storageLink =
-        storage.store.getUsedCapacity(RESOURCE_ENERGY) >= 5000
+        storage.store.getUsedCapacity(RESOURCE_ENERGY) >= 1000
           ? storage.pos.findInRange<StructureLink>(FIND_MY_STRUCTURES, 2, {
               filter: (s) =>
                 s.structureType === STRUCTURE_LINK &&
@@ -65,6 +86,26 @@ export function runHaulerRole(creep: Creep, policy: ColonyPolicyConfig): void {
           creep.moveTo(storage, { reusePath });
         }
       }
+    }
+    return;
+  }
+
+  // Prioridade 0 (Combate ou Torre crítica < 400 E): Torres ANTES de Extensions/Storage
+  const urgentTower = creep.pos.findClosestByPath<StructureTower>(
+    FIND_MY_STRUCTURES,
+    {
+      filter: (s) =>
+        s.structureType === STRUCTURE_TOWER &&
+        (hasHostiles
+          ? s.store.getUsedCapacity(RESOURCE_ENERGY) <
+            s.store.getCapacity(RESOURCE_ENERGY) * 0.9
+          : s.store.getUsedCapacity(RESOURCE_ENERGY) < 400),
+    },
+  );
+
+  if (urgentTower) {
+    if (creep.transfer(urgentTower, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+      creep.moveTo(urgentTower, { reusePath: hasHostiles ? 2 : reusePath });
     }
     return;
   }
@@ -101,7 +142,7 @@ export function runHaulerRole(creep: Creep, policy: ColonyPolicyConfig): void {
 
   // Prioridade 2.5 (RCL 5+): abastecer o Storage Link para teletransportar ao Controller
   const storage = creep.room.storage;
-  if (storage && storage.store.getUsedCapacity(RESOURCE_ENERGY) >= 5000) {
+  if (storage && storage.store.getUsedCapacity(RESOURCE_ENERGY) >= 1000) {
     const storageLink = storage.pos.findInRange<StructureLink>(
       FIND_MY_STRUCTURES,
       2,

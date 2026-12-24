@@ -159,9 +159,11 @@ function renderOverview(data) {
     }
   }
 
-  $("auto-sync-label").textContent = isMmo
-    ? "Auto-sync (60s · MMO)"
-    : "Auto-sync (15s)";
+  if ($("auto-sync-label")) {
+    $("auto-sync-label").textContent = isMmo
+      ? "Auto-sync (60s · MMO)"
+      : "Auto-sync (15s)";
+  }
 
   if (isMmo && data.mmoWriteActive) {
     envBadge.textContent = "MMO (COMANDO ATIVO)";
@@ -356,9 +358,27 @@ function renderOverview(data) {
   const audit = data.orionAudit;
   if (audit && $("orion-imc-score")) {
     const imc = audit.maturity;
-    $("orion-imc-score").textContent = `${imc.score} / ${imc.maxScore}`;
+    $("orion-imc-score").textContent = `${imc.score} / ${imc.maxScore ?? 1000}`;
     $("orion-imc-stage").textContent = imc.stage;
-    $("orion-imc-bar").style.width = `${Math.min(100, Math.round((imc.score / imc.maxScore) * 100))}%`;
+    $("orion-imc-bar").style.width = `${Math.min(100, Math.round((imc.score / (imc.maxScore || 1000)) * 100))}%`;
+
+    const axesHost = $("orion-imc-axes");
+    if (axesHost && Array.isArray(imc.axes)) {
+      axesHost.innerHTML = imc.axes
+        .map((ax) => {
+          const pct = Math.min(100, Math.round((ax.score / Math.max(1, ax.max)) * 100));
+          return `
+            <div class="imc-axis-item">
+              <div class="imc-axis-top">
+                <span>${escapeHtml(ax.label)}</span>
+                <strong>${escapeHtml(ax.score)} / ${escapeHtml(ax.max)}</strong>
+              </div>
+              <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+            </div>
+          `;
+        })
+        .join("");
+    }
 
     $("orion-accuracy").textContent = `Q=${Number(audit.exploitativeAvgReward).toFixed(3)} vs Exp=${Number(audit.exploratoryAvgReward).toFixed(3)}`;
     $("orion-override").textContent = `L1 superou B1: ${audit.l1OverrodeB1Count} vezes · ${audit.evaluatedDecisions} avaliadas`;
@@ -410,6 +430,152 @@ function renderOverview(data) {
     $("orion-worst-body").innerHTML = renderAuditRows(audit.worstDecisions);
     $("orion-best-body").innerHTML = renderAuditRows(audit.bestDecisions);
   }
+
+  // Fila de Curiosidade do ORION + Grafo de Conhecimento + Diário
+  const tgTag = $("orion-telegram-tag");
+  if (tgTag) {
+    tgTag.textContent = data.telegramConfigured
+      ? "Telegram: Conectado"
+      : "Telegram: Opcional (.env)";
+    tgTag.className = data.telegramConfigured
+      ? "card-tag ab-verdict-improved"
+      : "card-tag";
+  }
+
+  const qList = $("orion-questions-list");
+  const questions = data.orionQuestions || [];
+  if (qList) {
+    if (questions.length === 0) {
+      qList.innerHTML = `<div class="proposal-card"><div class="proposal-rationale">Nenhuma dúvida pendente. Clique em <strong>Varredura de Curiosidade</strong> para o ORION analisar surpresas e ativos ociosos agora.</div></div>`;
+    } else {
+      const rate = audit?.finOps?.usdBrlRate || 5.8;
+      qList.innerHTML = questions
+        .map((q) => {
+          const canDecide = q.status === "PENDING" || q.status === "DEFERRED";
+          const estBrl = (Number(q.estimatedCostUsd || 0) * rate).toFixed(4).replace(".", ",");
+          let actionsHtml = "";
+          if (canDecide) {
+            actionsHtml = `
+              <button class="btn-xs btn-approve" data-orion-qid="${escapeHtml(q.id)}" data-orion-action="approve">Aprovar (~$${Number(q.estimatedCostUsd).toFixed(5)} / R$ ${estBrl})</button>
+              <button class="btn-xs btn-standby" data-orion-qid="${escapeHtml(q.id)}" data-orion-action="defer">Depois</button>
+              <button class="btn-xs btn-reject" data-orion-qid="${escapeHtml(q.id)}" data-orion-action="reject">Negar</button>
+            `;
+          } else if (q.status === "ANSWERED" && q.roiStatus === "STORED") {
+            actionsHtml = `<button class="btn-xs btn-approve" data-orion-apply="${escapeHtml(q.id)}">Marcar Aplicado em Campo</button>`;
+          }
+          const roiBadge =
+            q.status === "ANSWERED"
+              ? `<span class="proposal-tag">ROI: ${escapeHtml(q.roiStatus || "STORED")}</span>`
+              : "";
+          const answerHtml = q.answerSummary
+            ? `<div class="proposal-values"><strong>Aprendido:</strong> ${escapeHtml(q.answerSummary)} <span class="muted">(Custo real: $${Number(q.actualCostUsd || 0).toFixed(5)})</span></div>`
+            : "";
+          return `
+            <div class="proposal-card status-${escapeHtml(q.status)}">
+              <div class="proposal-top">
+                <div class="proposal-meta">
+                  <span class="proposal-param">${escapeHtml(q.category)}</span>
+                  <span class="proposal-tag">${escapeHtml(q.topicKey)}</span>
+                  <span class="proposal-status">${escapeHtml(q.status)}</span>
+                  ${roiBadge}
+                </div>
+                <div class="proposal-actions">${actionsHtml}</div>
+              </div>
+              <div class="proposal-values">${escapeHtml(q.question)}</div>
+              <div class="proposal-rationale"><em>Surpresa:</em> ${escapeHtml(q.surpriseReason)}</div>
+              ${answerHtml}
+            </div>
+          `;
+        })
+        .join("");
+    }
+  }
+
+  const kList = $("orion-knowledge-list");
+  const kNodes = data.orionKnowledge || [];
+  if ($("orion-knowledge-count")) {
+    $("orion-knowledge-count").textContent = `${kNodes.length} nós consolidados`;
+  }
+  if (kList) {
+    window.__orionCodeDreams = {};
+    kList.innerHTML = kNodes.length
+      ? kNodes
+          .map((n, idx) => {
+            const rules = Array.isArray(n.actionableRules) ? n.actionableRules : [];
+            const textRules = rules.filter((r) => typeof r === "string");
+            const typeAAuto = rules.find(
+              (r) => typeof r === "object" && r !== null && r.type === "TYPE_A_AUTO_APPLIED",
+            );
+            const codeDream = rules.find(
+              (r) => typeof r === "object" && r !== null && r.type === "CODE_PROPOSAL",
+            );
+
+            const rulesHtml = textRules.length
+              ? `<ul class="proposal-list">${textRules.map((r) => `<li>${escapeHtml(r)}</li>`).join("")}</ul>`
+              : "";
+
+            const autoHtml = typeAAuto
+              ? `<div class="type-a-pill">⚡ TIPO A AUTO-APLICADO PELO ORION: <code>${escapeHtml(typeAAuto.parameter)} = ${escapeHtml(typeAAuto.value)}</code></div>`
+              : "";
+
+            let dreamHtml = "";
+            if (codeDream && codeDream.typescriptCode) {
+              const dreamKey = `dream_${idx}`;
+              window.__orionCodeDreams[dreamKey] = String(codeDream.typescriptCode);
+              dreamHtml = `
+                <div class="code-dream-box">
+                  <div class="code-dream-header">
+                    <span>💡 <strong>SONHO DE ENGENHARIA (TIPO B)</strong> · Alvo: <code>${escapeHtml(codeDream.targetFile || "src/")}</code></span>
+                    <button class="btn-xs btn-approve" data-copy-dream="${dreamKey}">Copiar TypeScript</button>
+                  </div>
+                  <div class="code-dream-rationale">${escapeHtml(codeDream.rationale || "")}</div>
+                  <pre class="code-dream-pre"><code>${escapeHtml(codeDream.typescriptCode)}</code></pre>
+                </div>
+              `;
+            }
+
+            return `
+              <div class="analysis-item">
+                <div class="analysis-meta">
+                  <span><code>${escapeHtml(n.domain)}</code> · <strong>${escapeHtml(n.title)}</strong></span>
+                  <span>Reaproveitado ${escapeHtml(n.timesReferenced)}x ($0)</span>
+                </div>
+                <div class="analysis-diagnosis">${escapeHtml(n.summary)}</div>
+                ${autoHtml}
+                ${rulesHtml}
+                ${dreamHtml}
+              </div>
+            `;
+          })
+          .join("")
+      : `<div class="analysis-item"><div class="analysis-diagnosis">Grafo ainda vazio. Aprove uma dúvida do ORION para consolidar o primeiro nó de memória permanente!</div></div>`;
+  }
+
+  const jList = $("orion-journal-list");
+  const journal = data.orionJournal || [];
+  if ($("orion-journal-count")) {
+    $("orion-journal-count").textContent = `${journal.length} registros`;
+  }
+  if (jList) {
+    jList.innerHTML = journal.length
+      ? journal
+          .map(
+            (j) => `
+            <div class="analysis-item">
+              <div class="analysis-meta">
+                <span><code>${escapeHtml(j.kind)}</code> · <strong>${escapeHtml(j.title)}</strong></span>
+                <span>${escapeHtml(formatDate(j.createdAt))}</span>
+              </div>
+              <div class="analysis-diagnosis">${escapeHtml(j.content)}</div>
+            </div>
+          `,
+          )
+          .join("")
+      : `<div class="analysis-item"><div class="analysis-diagnosis">Diário aguardando primeiras descobertas ou autocríticas do ORION.</div></div>`;
+  }
+
+  // Renderizar Cérebro Neural SVG vivo do ORION
+  renderOrionBrainHero(data);
 
   // Políticas
   const policiesBody = $("policies-body");
@@ -653,15 +819,95 @@ async function fetchOverview() {
       ? `?colonyId=${encodeURIComponent(state.selectedColonyId)}`
       : "";
     const res = await fetch(`/api/overview${query}`);
+    if (res.status === 401) {
+      showLoginOverlay(true);
+      return;
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     renderOverview(data);
+    renderDaemonStatus(data.daemon, data.authEnabled, data.screepsLinkEnabled, data.runtime);
     $("db-dot").className = "dot dot-ok";
     $("db-status").textContent = "PostgreSQL conectado";
   } catch (err) {
     $("db-dot").className = "dot dot-err";
     $("db-status").textContent = "Erro ao consultar API";
     showBanner(`Erro ao carregar dados: ${err.message}`, "err");
+  }
+}
+
+async function triggerOrionScan() {
+  const btn = $("btn-orion-scan");
+  if (!btn) return;
+  btn.disabled = true;
+  const original = btn.textContent;
+  btn.textContent = "Analisando...";
+  try {
+    const res = await fetch("/api/orion/curiosity/scan", { method: "POST" });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    renderOverview(data.overview);
+    showBanner(
+      `Varredura ORION concluída: ${data.created} dúvida(s) nova(s), ${data.resolvedByMemory} resolvida(s) pela memória interna ($0)${data.telegramSent ? `, ${data.telegramSent} enviada(s) ao Telegram` : ""}.`,
+      "ok",
+    );
+  } catch (err) {
+    showBanner(`Erro na varredura ORION: ${err.message}`, "err");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = original;
+  }
+}
+
+async function markQuestionAppliedUi(questionId) {
+  try {
+    const res = await fetch("/api/orion/questions/mark-applied", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ questionId }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    renderOverview(data.overview);
+    showBanner(
+      `Conhecimento marcado como APPLIED (tick #${data.result?.baselineTick ?? "--"}). O ORION auditará os próximos ticks para validar ganho real no IMC!`,
+      "ok",
+    );
+  } catch (err) {
+    showBanner(`Erro ao marcar aplicado: ${err.message}`, "err");
+  }
+}
+
+async function decideOrionQuestionUi(questionId, action) {
+  try {
+    showBanner(
+      action === "approve"
+        ? "Consultando DeepSeek e consolidando no Grafo de Conhecimento do ORION..."
+        : "Registrando decisão sobre a dúvida do ORION...",
+      "ok",
+    );
+    const res = await fetch("/api/orion/questions/decide", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ questionId, action }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    renderOverview(data.overview);
+    showBanner(
+      action === "approve"
+        ? `ORION aprendeu "${data.result?.knowledgeNode?.title || "novo conhecimento"}" e salvou no Grafo!`
+        : `Dúvida marcada como ${data.result?.status}.`,
+      "ok",
+    );
+  } catch (err) {
+    showBanner(`Erro ao decidir dúvida ORION: ${err.message}`, "err");
   }
 }
 
@@ -725,9 +971,345 @@ function setupTabs() {
   });
 }
 
+function getBrainPalette(imc, hostileActive) {
+  if (hostileActive) {
+    return {
+      primary: "#f87171",
+      secondary: "#fb923c",
+      glow: "rgba(248, 113, 113, 0.55)",
+      stageLabel: "ALERTA DE COMBATE",
+    };
+  }
+  if (imc >= 850) {
+    return {
+      primary: "#facc15",
+      secondary: "#34d399",
+      glow: "rgba(250, 204, 21, 0.5)",
+      stageLabel: "SOBERANO EVOLUTIVO",
+    };
+  }
+  if (imc >= 700) {
+    return {
+      primary: "#34d399",
+      secondary: "#38bdf8",
+      glow: "rgba(52, 211, 153, 0.48)",
+      stageLabel: "GENERALISTA MULTI-AMBIENTE",
+    };
+  }
+  if (imc >= 500) {
+    return {
+      primary: "#a78bfa",
+      secondary: "#38bdf8",
+      glow: "rgba(167, 139, 250, 0.48)",
+      stageLabel: "ESTRATÉGICO AUTOCORRETIVO",
+    };
+  }
+  if (imc >= 300) {
+    return {
+      primary: "#38bdf8",
+      secondary: "#a78bfa",
+      glow: "rgba(56, 189, 248, 0.46)",
+      stageLabel: "APRENDIZ ADAPTATIVO",
+    };
+  }
+  if (imc >= 150) {
+    return {
+      primary: "#38bdf8",
+      secondary: "#818cf8",
+      glow: "rgba(56, 189, 248, 0.42)",
+      stageLabel: "NEONATO OPERACIONAL",
+    };
+  }
+  return {
+    primary: "#60a5fa",
+    secondary: "#818cf8",
+    glow: "rgba(96, 165, 250, 0.38)",
+    stageLabel: "EMBRIONÁRIO",
+  };
+}
+
+function renderOrionBrainHero(data) {
+  const host = $("orion-brain-svg");
+  if (!host) return;
+  const audit = data.orionAudit;
+  const imc = audit?.maturity?.score ?? 0;
+  const stage = audit?.maturity?.stage ?? "INICIAL";
+  const knowledgeCount = (data.orionKnowledge || []).length;
+  const pendingCount = (data.orionQuestions || []).filter(
+    (q) => q.status === "PENDING",
+  ).length;
+  const spentUsd = audit?.finOps?.totalCostUsd ?? 0;
+  const hostileActive = Boolean(data.hostileAlert?.active);
+  const palette = getBrainPalette(imc, hostileActive);
+
+  if ($("orion-brain-stage-pill")) {
+    $("orion-brain-stage-pill").textContent = `IMC ${imc}/1000 · ${palette.stageLabel}`;
+    $("orion-brain-stage-pill").style.borderColor = palette.primary;
+  }
+  if ($("orion-brain-nodes")) {
+    $("orion-brain-nodes").textContent = String(knowledgeCount);
+  }
+  if ($("orion-brain-pending")) {
+    $("orion-brain-pending").textContent = String(pendingCount);
+  }
+  if ($("orion-brain-spent")) {
+    $("orion-brain-spent").textContent = `$${spentUsd.toFixed(4)}`;
+  }
+  if ($("orion-brain-heartbeat")) {
+    const d = data.daemon;
+    $("orion-brain-heartbeat").textContent = d?.enabled
+      ? `Pulmão 24/7: ATIVO (${d.intervalSeconds}s · ${d.cyclesCompleted} ciclos)`
+      : "Pulmão 24/7: PAUSADO";
+  }
+  if ($("orion-brain-narrative")) {
+    $("orion-brain-narrative").textContent = hostileActive
+      ? "Atenção: hostil detectado! Sinapses de defesa em alerta máximo."
+      : `Estágio ${stage} · ${knowledgeCount} nó(s) consolidado(s) no Grafo de Conhecimento e ${pendingCount} dúvida(s) aguardando sua aprovação.`;
+  }
+
+  // Coordenadas fixas de 12 neurônios em topologia de córtex bilateral
+  const nodes = [
+    [105, 42], [72, 56], [138, 56], [52, 86], [158, 86],
+    [82, 92], [128, 92], [60, 124], [150, 124], [86, 138],
+    [124, 138], [105, 156],
+  ];
+  const edges = [
+    [0, 1], [0, 2], [1, 3], [2, 4], [1, 5], [2, 6], [5, 6],
+    [3, 5], [4, 6], [3, 7], [4, 8], [5, 9], [6, 10], [7, 9],
+    [8, 10], [9, 11], [10, 11], [5, 10], [6, 9],
+  ];
+
+  const activeRatio = Math.min(1, Math.max(0.25, imc / 1000));
+  const activeEdgesCount = Math.max(4, Math.round(edges.length * activeRatio));
+
+  const edgesSvg = edges
+    .map(([a, b], idx) => {
+      const [x1, y1] = nodes[a];
+      const [x2, y2] = nodes[b];
+      const active = idx < activeEdgesCount;
+      const stroke = active ? palette.primary : "#26344d";
+      const opacity = active ? "0.75" : "0.28";
+      return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="${active ? 1.8 : 1}" stroke-opacity="${opacity}" />`;
+    })
+    .join("");
+
+  const nodesSvg = nodes
+    .map(([cx, cy], idx) => {
+      const isCuriosity = pendingCount > 0 && idx % 4 === 0;
+      const fill = isCuriosity
+        ? "#facc15"
+        : idx < Math.max(4, knowledgeCount + 4)
+          ? palette.primary
+          : palette.secondary;
+      const r = idx === 5 || idx === 6 ? 5.5 : 4;
+      return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" filter="url(#orionGlow)" />`;
+    })
+    .join("");
+
+  host.innerHTML = `
+    <svg viewBox="0 0 210 195" width="210" height="195" aria-label="Cérebro Neural do ORION">
+      <defs>
+        <radialGradient id="brainCoreGrad" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="${palette.primary}" stop-opacity="0.45" />
+          <stop offset="100%" stop-color="${palette.secondary}" stop-opacity="0" />
+        </radialGradient>
+        <filter id="orionGlow" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="2.5" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+      </defs>
+      <circle cx="105" cy="98" r="82" fill="none" stroke="${palette.primary}" stroke-opacity="0.18" stroke-dasharray="6 6" class="brain-orbit-ring" />
+      <circle cx="105" cy="98" r="66" fill="url(#brainCoreGrad)" class="brain-core-pulse" />
+      ${edgesSvg}
+      ${nodesSvg}
+      <text x="105" y="186" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="monospace">IMC ${imc} · ${knowledgeCount} NÓS</text>
+    </svg>
+  `;
+}
+
+function renderDaemonStatus(daemon, authEnabled, screepsLinkEnabled, runtime) {
+  const dot = $("daemon-dot");
+  const label = $("daemon-status");
+  const linkOn = screepsLinkEnabled !== false;
+  if (dot && label) {
+    if (daemon && daemon.enabled && linkOn) {
+      dot.className = daemon.lastError ? "dot dot-err" : "dot dot-ok";
+      label.textContent = daemon.lastError
+        ? `Pulmão 24/7: aviso (${daemon.cyclesCompleted}c)`
+        : `Pulmão 24/7: ${daemon.intervalSeconds}s (${daemon.cyclesCompleted} ciclos)`;
+    } else {
+      dot.className = "dot dot-err";
+      label.textContent = "Pulmão 24/7: PAUSADO";
+    }
+  }
+  const linkBtn = $("btn-link-toggle");
+  if (linkBtn) {
+    linkBtn.className = `btn-link-toggle ${linkOn ? "link-on" : "link-off"}`;
+    linkBtn.textContent = linkOn
+      ? "● VÍNCULO SCREEPS: ATIVO"
+      : "○ VÍNCULO SCREEPS: PAUSADO";
+  }
+  const deployBtn = $("btn-deploy-mmo");
+  if (deployBtn) {
+    deployBtn.classList.toggle("hidden", runtime === "cloudflare-workers");
+  }
+  const logoutBtn = $("btn-logout");
+  if (logoutBtn) {
+    logoutBtn.classList.toggle("hidden", !authEnabled);
+  }
+}
+
+async function toggleScreepsLink() {
+  const btn = $("btn-link-toggle");
+  if (!btn) return;
+  btn.disabled = true;
+  try {
+    const res = await fetch("/api/orion/link-toggle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    renderOverview(data.overview);
+    renderDaemonStatus(
+      data.overview?.daemon,
+      data.overview?.authEnabled,
+      data.screepsLinkEnabled,
+      data.overview?.runtime,
+    );
+    showBanner(
+      data.screepsLinkEnabled
+        ? "Vínculo 24/7 com Screeps REATIVADO."
+        : "Vínculo 24/7 com Screeps PAUSADO (modo emergência).",
+      data.screepsLinkEnabled ? "ok" : "err",
+    );
+  } catch (err) {
+    showBanner(`Erro ao alternar vínculo: ${err.message}`, "err");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function showLoginOverlay(visible) {
+  const el = $("login-overlay");
+  if (!el) return;
+  el.classList.toggle("hidden", !visible);
+}
+
+async function handleLoginSubmit(ev) {
+  ev.preventDefault();
+  const userEl = $("login-user");
+  const passEl = $("login-pass");
+  const errEl = $("login-error");
+  const btn = $("btn-login-submit");
+  if (!userEl || !passEl || !btn) return;
+
+  btn.disabled = true;
+  btn.textContent = "Verificando...";
+  if (errEl) errEl.classList.add("hidden");
+
+  try {
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: userEl.value.trim(),
+        password: passEl.value,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || "Credenciais inválidas.");
+    }
+    passEl.value = "";
+    showLoginOverlay(false);
+    await fetchOverview();
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err.message;
+      errEl.classList.remove("hidden");
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Entrar no Mission Control";
+  }
+}
+
+async function handleLogout() {
+  await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+  showLoginOverlay(true);
+}
+
+async function checkAuthAndBoot() {
+  try {
+    const res = await fetch("/api/auth/me");
+    const data = await res.json();
+    if (data.authEnabled && !data.authenticated) {
+      showLoginOverlay(true);
+      return;
+    }
+    showLoginOverlay(false);
+    await fetchOverview();
+    // Refresh leve do visor a cada 20s (o backend Daemon já faz o sync real de 60s)
+    setInterval(() => {
+      if ($("login-overlay")?.classList.contains("hidden")) {
+        void fetchOverview();
+      }
+    }, 20000);
+  } catch {
+    await fetchOverview();
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   setupTabs();
+  if ($("login-form")) {
+    $("login-form").addEventListener("submit", (ev) => void handleLoginSubmit(ev));
+  }
+  if ($("btn-logout")) {
+    $("btn-logout").addEventListener("click", () => void handleLogout());
+  }
   $("btn-sync").addEventListener("click", () => void triggerSync());
+  if ($("btn-orion-scan")) {
+    $("btn-orion-scan").addEventListener("click", () => void triggerOrionScan());
+  }
+  if ($("orion-questions-list")) {
+    $("orion-questions-list").addEventListener("click", (ev) => {
+      const applyBtn = ev.target.closest("button[data-orion-apply]");
+      if (applyBtn) {
+        void markQuestionAppliedUi(applyBtn.dataset.orionApply);
+        return;
+      }
+      const btn = ev.target.closest("button[data-orion-qid]");
+      if (!btn) return;
+      void decideOrionQuestionUi(btn.dataset.orionQid, btn.dataset.orionAction);
+    });
+  }
+  if ($("orion-knowledge-list")) {
+    $("orion-knowledge-list").addEventListener("click", (ev) => {
+      const copyBtn = ev.target.closest("button[data-copy-dream]");
+      if (!copyBtn) return;
+      const code = window.__orionCodeDreams?.[copyBtn.dataset.copyDream];
+      if (!code) return;
+      navigator.clipboard
+        .writeText(code)
+        .then(() => {
+          showBanner(
+            "Código TypeScript do ORION copiado! Cole no chat para revisarmos juntos antes de aplicar.",
+            "ok",
+          );
+        })
+        .catch(() => {
+          showBanner("Não foi possível copiar automaticamente — selecione o código no bloco.", "err");
+        });
+    });
+  }
   if ($("btn-deploy-mmo")) {
     $("btn-deploy-mmo").addEventListener("click", () => void triggerDeployMmo());
   }
@@ -756,16 +1338,21 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!btn) return;
     void decideProposal(btn.dataset.proposalId, btn.dataset.action);
   });
-  $("auto-sync-toggle").addEventListener("change", (ev) => {
-    if (ev.target.checked) {
-      state.autoSyncTimer = setInterval(
-        () => void triggerSync(),
-        state.autoSyncIntervalMs,
-      );
-    } else if (state.autoSyncTimer) {
-      clearInterval(state.autoSyncTimer);
-      state.autoSyncTimer = null;
-    }
-  });
-  void fetchOverview();
+  if ($("btn-link-toggle")) {
+    $("btn-link-toggle").addEventListener("click", () => void toggleScreepsLink());
+  }
+  if ($("auto-sync-toggle")) {
+    $("auto-sync-toggle").addEventListener("change", (ev) => {
+      if (ev.target.checked) {
+        state.autoSyncTimer = setInterval(
+          () => void triggerSync(),
+          state.autoSyncIntervalMs,
+        );
+      } else if (state.autoSyncTimer) {
+        clearInterval(state.autoSyncTimer);
+        state.autoSyncTimer = null;
+      }
+    });
+  }
+  void checkAuthAndBoot();
 });

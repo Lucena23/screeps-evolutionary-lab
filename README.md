@@ -1,137 +1,95 @@
-# SCREEPS WORLD — Laboratório de Inteligência Artificial Adaptativa e Evolutiva
+# AKSURIM ORION — Plataforma de Inteligência Evolutiva 24/7
 
-> **Laboratório prático de engenharia de sistemas autônomos** em TypeScript, utilizando *Screeps: World* como ambiente persistente de escassez real (CPU, energia, memória e risco contínuo) para validar arquitetura cognitiva, aprendizado por consequência atrasada, observabilidade e evolução controlada de políticas.
-
-Este repositório nasce como **fundação experimental e campo de provas** para iniciativas mais amplas em **Inteligência Artificial Adaptativa e Evolutiva** da **Aksurim Software** — combinando núcleo decisório próprio (independente de LLM), persistência relacional auditável e análise consultiva assistida fora do loop crítico.
+> **Desenvolvido por Aksurim Software · Joannderson Lucena**  
+> Inteligência adaptativa e auto-evolutiva com memória permanente, curiosidade epistêmica, auditoria científica de maturidade (IMC) e operação autônoma 24/7 na nuvem.
 
 ---
 
-## Arquitetura do Sistema
+## Propósito Científico e Visão de Produto
 
-O projeto separa rigorosamente o **runtime autônomo do jogo** (que opera 24/7 mesmo offline) do **aplicativo local de observabilidade, persistência e evolução**:
+O **AKSURIM ORION** nasce com o objetivo de construir uma **inteligência adaptativa e evolutiva própria** — capaz de observar ambientes reais, aprender por tentativa e recompensa atrasada, questionar o que ainda não entende, validar conhecimento na prática e transferir experiência para novos domínios no futuro.
 
-```mermaid
-flowchart LR
-  subgraph Game["Runtime Screeps (24/7 Autônomo · TS -> JS)"]
-    P["Percepção & Contexto"] --> C["Motor Cognitivo B1 + L1\n(Utility AI + Aprendizado Q)"]
-    C --> E["Execução & Sobrevivência\n(Planner · Static Mining · Defesa)"]
-    E --> RM["RawMemory Segments\n(Snapshot + Buffer de Eventos)"]
-  end
+Neste primeiro ciclo, o **Screeps: World (MMO `shard3`)** atua como **Laboratório Vivo #1**: um ambiente contínuo 24/7 com regras reais de economia, logística, energia, CPU, defesa contra invasores e expansão territorial onde cada decisão do ORION gera consequências mensuráveis.
 
-  subgraph Local["Centro de Comando Local (Standalone · Node + TS)"]
-    AD["Adaptadores Read-Only\n(Private DB / MMO HTTP)"] --> ING["Ingestão Transacional\n(Dedupe + Lacunas)"]
-    ING --> PR["Prisma ORM 7"]
-    PR --> DB[("PostgreSQL 18\n(Docker)")]
-    DB --> UI["Centro de Comando Web\n(127.0.0.1:4310)"]
-    DB --> AI["Consultor DeepSeek Interno\n(Knowledge + JSON Schema)"]
-  end
+---
 
-  RM --> AD
+## Arquitetura em Produção 24/7 (100% Nuvem Gratuita)
+
+```
+┌────────────────────────────────────────────────────────────────────────┐
+│  LABORATÓRIO #1 — SCREEPS: WORLD MMO (src/ -> dist/main.js)            │
+│  • Motor Cognitivo B1 + L1 (Utility AI + Aprendizado Incremental Q)    │
+│  • Defesa Anti-Zero (Torres >= 700 E, Paladinos Ranged+Heal, SafeMode) │
+│  • Telemetria compacta em RawMemory.segments[0..1] + Comandos [2]      │
+└───────────────────────────────┬────────────────────────────────────────┘
+                                │ HTTPS (Cron 60s · GET/POST)
+┌───────────────────────────────▼────────────────────────────────────────┐
+│  CLOUDFLARE WORKERS + STATIC ASSETS (apps/orion-cloud/)                │
+│  • Domínio próprio com HTTPS: https://orion.joannderson.com.br         │
+│  • Pulmão 24/7: Cron Trigger (*/1 * * * *) mesmo com PC desligado      │
+│  • Kill Switch persistido: liga/desliga vínculo no painel ou Telegram  │
+│  • Login seguro (HMAC-SHA256 + Cookie HttpOnly)                        │
+│  • Motor de Curiosidade Epistêmica + Auditor de ROI Cognitivo          │
+│  • Webhook Telegram (/pausar, /retomar, /status + botões inline)       │
+└──────────────┬───────────────────────────────────────┬─────────────────┘
+               │ @neondatabase/serverless              │ Sob demanda (aprovado)
+┌──────────────▼──────────────────┐     ┌──────────────▼─────────────────┐
+│  NEON POSTGRESQL (AWS São Paulo)│     │  ORÁCULO EXTERNO (DeepSeek)    │
+│  • 13 tabelas Prisma + histórico│     │  • Só acionado com aprovação   │
+│  • Snapshots, Decisões, L1, IMC │     │  • FinOps real em US$ e R$     │
+│  • Grafo de Conhecimento & ROI  │     │  • Sistema opera 100% sem LLM  │
+└─────────────────────────────────┘     └────────────────────────────────┘
 ```
 
 ---
 
-## Principais Capacidades Implementadas
+## Rigor Científico — IMC v2 (Índice de Maturidade Cognitiva · 0–1000)
 
-### 1. Núcleo Autônomo e Cognitivo no Jogo (`src/`)
-- **Motor `B1` (Utility AI) + `L1` (Aprendizado Incremental Contextual):**
-  - Classifica o contexto da sala em tempo real (`RCL2_HIGH_ENERGY`, `RCL2_STABLE`, `RCL2_LOW_ENERGY`, `RCL2_BUILDING`, `EMERGENCY`).
-  - Pontua ações estratégicas combinando utilidade imediata + valor aprendido `Q(contexto, ação)` com exploração controlada (sempre suspensa em emergência).
-  - Avalia **recompensa atrasada em janelas de 100 ticks** (progresso real do Controller, saúde energética e ausência de colapso) e atualiza a memória da colônia **100% offline, sem depender de LLM**.
-- **Infraestrutura e Logística Evolutiva (`RCL 1 → RCL 4`):**
-  - Auto-Planner leve (padrão *Scheduler* a cada 50 ticks) criando **Extensions em padrão xadrez**, **Containers adjacentes às Sources**, **1ª Tower defensiva (RCL 3)** e **Storage (RCL 4)**.
-  - Transição automática para **Static Miners (até 5 `WORK`) + Haulers** com *pre-spawning* (`ticksToLive < 50`) assim que os Containers e a capacidade energética estiverem disponíveis.
-- **Sobrevivência e Defesa Ativa:**
-  - Recuperação automática de colapso (*Emergency Bootstrap Creep* de 200 energia), proteção contra *Controller Downgrade* e proteção de `CPU bucket`.
-  - Priorização inteligente de alvos hostis (`HEAL > ATTACK`), coordenação de Towers, spawn prioritário de `defender` (com **reciclagem automática `spawn.recycleCreep`** após 150 ticks de paz para devolver energia à economia) e ativação automática de **Safe Mode** sob ameaça direta ao Spawn.
-  - **Canal de Promoção + Auto-Rollback:** lê overrides aprovados em `RawMemory.segments[2]`, emite ACK `POLICY_PROMOTED` e reverte automaticamente (`POLICY_ROLLED_BACK`) se ocorrerem emergências recorrentes.
+Para evitar números inflados ou métricas cosméticas, o **IMC v2** avalia o ORION em **5 eixos independentes (200 pontos cada)**, todos auditáveis diretamente no PostgreSQL:
 
-### 2. Backend, Banco Relacional e Centro de Comando (`apps/lab-server/`)
-- **Persistência em PostgreSQL 18 (Docker) + Prisma 7 (`@prisma/adapter-pg`):**
-  - Schema normalizado com **10 entidades:** `Colony`, `SyncSession`, `ColonySnapshot` (incluindo `infrastructure`), `TelemetryEvent`, `PolicyVersion` (com genealogia `parentId`), `Decision`, `Experience`, `StrategyEstimate`, `AiAnalysis` e `PolicyProposal`.
-  - Ingestão transacional 100% idempotente, detecção de lacunas offline e serviço de retenção de telemetria bruta que preserva integralmente o conhecimento aprendido.
-- **Adaptadores de Origem Desacoplados (Somente Leitura):**
-  - `PrivateDbJsonAdapter` para o servidor privado local Steam.
-  - `ScreepsHttpAdapter` para leitura oficial via `GET /api/user/memory-segment` no Screeps World MMO (`X-Token` restrito, tratamento de rate limit `429`, zero chamadas `POST`).
-- **Interface Mission Control (`127.0.0.1:4310`):**
-  - 4 painéis dedicados (**Cockpit da Colônia**, **Histórico Offline**, **Cérebro Evolutivo** e **Consultor DeepSeek**) com layout fixo estilo console, gráficos SVG reais de Energia/CPU e sincronização manual ou automática.
-- **Consultor DeepSeek Interno + Governança *Human-in-the-Loop*:**
-  - Acionado apenas manualmente pelo usuário; combina **Knowledge Base técnico do projeto** + memória das análises/decisões anteriores + infraestrutura e métricas reais do PostgreSQL.
-  - Fila interativa de governança (**Aceitar e Aplicar** · **Standby → Ativar/Excluir** · **Negar**) que valida faixas seguras, cria nova `PolicyVersion` automaticamente e separa sugestões de código em **Backlog de Engenharia**.
-
----
-
-## Stack Técnica
-- **Linguagem:** TypeScript (`strict: true`)
-- **Runtime do Jogo:** CommonJS (`ES2016`), `@types/screeps`, bundle único via `esbuild` (`dist/main.js`)
-- **Backend Local:** Node.js 22+ (`ESM / NodeNext`), servidor HTTP nativo em loopback (`127.0.0.1`)
-- **Banco de Dados & ORM:** Docker + PostgreSQL `18.7` + Prisma `7.10.1` (`@prisma/adapter-pg` + `pg`)
-- **IA Consultiva (opcional):** DeepSeek API (OpenAI-compatible) com modo `MOCK` gratuito integrado
+| Eixo | Máx. | O que mede de verdade |
+|---|---:|---|
+| **1. Experiência & Estabilidade (`L1`)** | 200 | Volume estatístico real de decisões avaliadas (`100 ticks`) e taxa de recompensa positiva. |
+| **2. Superação Real de Heurística** | 200 | Quantas vezes o aprendizado `L1` superou a regra fixa `B1` (`l1OverrodeB1Count`) e diversidade de contextos dominados. |
+| **3. Conhecimento Validado na Prática** | 200 | **Regra de veracidade:** armazenar resposta (`STORED`) vale **0 pts**. Só pontua quando aplicado (`APPLIED`) e comprovado com ganho real (`VALIDATED`). |
+| **4. Autocorreção após Erros** | 200 | Taxa real de recuperação de recompensa no mesmo contexto após decisões ruins ou emergências. |
+| **5. Transferência Multi-Ambiente** | 200 | Travado em `40/200` enquanto opera em 1 laboratório; só evolui até `200` ao conquistar novos ambientes/mundos. |
 
 ---
 
 ## Estrutura do Repositório
-```text
-├── src/                        # Núcleo autônomo do jogo (TS -> bundle único dist/main.js)
-│   ├── cognitive/              # Contexto, Utility AI (B1) e Aprendizado Incremental (L1)
-│   ├── colony/                 # Spawn Manager, Body Builder, Room Planner, Defesa, Telemetria
-│   ├── policy/                 # Contratos tipados e políticas base (B0 / L1)
-│   └── roles/                  # Harvester, Miner, Hauler, Upgrader, Builder, Defender
-├── apps/lab-server/            # Backend local, Prisma 7, Adaptadores, Consultor IA e UI
-│   ├── prisma/                 # schema.prisma e migrations versionadas
-│   ├── public/                 # Interface web Centro de Comando (Mission Control)
-│   └── src/                    # API local, ingestão, retenção e módulo DeepSeek interno
-├── infra/                      # Docker Compose do PostgreSQL (loopback + volume persistente)
-├── docs/                       # Arquitetura, ADRs, conexões e fundamentação científica
-└── SCREEPS_WORLD_CommandCenter.bat  # Launcher standalone Windows (fora da IDE)
-```
+
+- `src/` — Runtime TypeScript compilado via `esbuild` (`dist/main.js`) para o Laboratório #1 (Screeps: World):
+  - `src/cognitive/` — Classificador de contexto, Utility AI (`B1`) e Aprendizado Incremental (`L1`) calibrado por RCL.
+  - `src/colony/` — Spawn manager, auto-planner, defesa anti-zeragem de Torres, Links, policy loader com Auto-Rollback e console colorido.
+  - `src/roles/` — `miner`, `hauler`, `harvester`, `upgrader`, `builder`, `defender`, `reserver`, `remote-miner`, `remote-hauler`, `remote-defender`.
+- `apps/orion-cloud/` — Worker 24/7 da Cloudflare (API, Cron 60s, Auth, Kill Switch, Curiosidade, Prova de ROI, Webhook Telegram e Static Assets).
+- `apps/lab-server/` — Servidor local Node.js + Prisma 7 + PostgreSQL Docker + Frontend **ORION Mission Control** (`public/`).
+- `docs/` — Decisões arquiteturais (`ADR-001`), modelo de dados, plano de conexões e estudos de condutas.
 
 ---
 
-## Como Executar Localmente
+## Comandos Principais
 
-### Pré-requisitos
-- Node.js 22+, Docker Desktop e Screeps: World (servidor privado local ou conta MMO).
-
-### 1. Subir o PostgreSQL local
-Crie sua senha local em `.local-data/postgres_password` (arquivo ignorado pelo Git) e inicie o contêiner:
 ```powershell
-docker compose -f infra/compose.yaml up -d
-```
-
-### 2. Compilar o núcleo do jogo
-```powershell
-npm ci
+# Compilar runtime do Laboratório Screeps (dist/main.js)
 npm run build
-```
-O bundle único será gerado em `dist/main.js` — pronto para transferir à branch `default` do seu servidor privado ou conta Screeps.
 
-### 3. Preparar o backend e aplicar migrations
-```powershell
+# Validar e publicar ORION 24/7 na Cloudflare (orion.joannderson.com.br)
+cd apps/orion-cloud
+npm run typecheck
+npx wrangler deploy
+
+# Rodar servidor local (opcional / backup)
 cd apps/lab-server
-npm ci
-copy .env.example .env
-npm run prisma:generate
-npm run prisma:migrate:deploy
+npm run typecheck
 npm run build
 ```
-
-### 4. Abrir fora da IDE (Modo Standalone)
-Dê um **duplo clique** em `SCREEPS_WORLD_CommandCenter.bat` na raiz do projeto. Ele valida o PostgreSQL Docker, inicia o servidor local em `127.0.0.1:4310` e abre automaticamente o **Centro de Comando** no navegador.
 
 ---
 
 ## Segurança e Governança
-- **Zero segredos versionados:** `.env`, `.local-data/`, senhas, tokens Screeps e chaves de API são estritamente bloqueados pelo `.gitignore`.
-- **Separação de ambientes:** dados de laboratório privado (`PRIVATE`) e mundo online (`MMO`) nunca se misturam no banco de dados.
-- **Autonomia segura:** o sistema opera integralmente sem LLM; qualquer proposta do módulo DeepSeek é estruturada, validada por schema e nunca injeta código executável diretamente no jogo.
 
----
-
-## Documentação Complementar
-- [BLUEPRINT.md](BLUEPRINT.md) — visão arquitetural e evolução cognitiva
-- [CHECKLIST.md](CHECKLIST.md) — estado atual e marcos executados
-- [CHANGELOG.md](CHANGELOG.md) — histórico cronológico de entregas
-- [docs/decisions/ADR-001-PERSISTENCIA.md](docs/decisions/ADR-001-PERSISTENCIA.md) — decisão PostgreSQL + Prisma 7
-- [docs/architecture/MODELO_DE_DADOS.md](docs/architecture/MODELO_DE_DADOS.md) — modelagem relacional
-- [docs/research/ESTUDO_CONDUTAS_SCREEPS_V1.md](docs/research/ESTUDO_CONDUTAS_SCREEPS_V1.md) — base estratégica de condutas Screeps
+- **Zero segredos no repositório:** `.env`, senhas, tokens Screeps/DeepSeek/Telegram ficam exclusivamente fora do Git e nos **Secrets criptografados da Cloudflare**.
+- **Controle humano de custos (FinOps):** toda pergunta do Motor de Curiosidade exibe previsão em `US$` e `R$` e só consulta o Oráculo após aprovação explícita no painel ou no Telegram.
+- **Kill Switch instantâneo:** o operador pode pausar ou retomar o vínculo 24/7 com 1 clique no painel ou enviando `/pausar` e `/retomar` no Telegram.

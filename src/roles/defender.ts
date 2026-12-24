@@ -17,8 +17,51 @@ export function runDefenderRole(
   policy: ColonyPolicyConfig,
   state: AksurimMemoryState,
 ): void {
+  const hasRanged = creep.getActiveBodyparts(RANGED_ATTACK) > 0;
+  const hasHeal = creep.getActiveBodyparts(HEAL) > 0;
+
   if (priorityTarget) {
-    // Defesa tática F6.2: se existir Rampart própria colada ao invasor, ataca de cima dela protegido
+    if (hasRanged) {
+      if (hasHeal && creep.hits < creep.hitsMax) {
+        creep.heal(creep);
+      }
+
+      // Defesa tática F6.2: se existir Rampart própria a alcance de tiro (<= 3), atira protegido
+      const combatRampart = priorityTarget.pos.findInRange<StructureRampart>(
+        FIND_MY_STRUCTURES,
+        3,
+        {
+          filter: (s) => s.structureType === STRUCTURE_RAMPART,
+        },
+      )[0];
+
+      const range = creep.pos.getRangeTo(priorityTarget.pos);
+      if (range === 1) {
+        creep.rangedMassAttack();
+      } else if (range <= 3) {
+        creep.rangedAttack(priorityTarget);
+      }
+
+      if (combatRampart) {
+        if (!creep.pos.isEqualTo(combatRampart.pos)) {
+          creep.moveTo(combatRampart.pos, { reusePath: 2 });
+        }
+        return;
+      }
+
+      const enemyIsMelee = priorityTarget.getActiveBodyparts(ATTACK) > 0;
+      if (enemyIsMelee && range <= 2) {
+        const spawn = creep.room.find(FIND_MY_SPAWNS)[0];
+        if (spawn) {
+          creep.moveTo(spawn, { reusePath: 1 });
+        }
+      } else if (range > 2) {
+        creep.moveTo(priorityTarget, { reusePath: 2 });
+      }
+      return;
+    }
+
+    // Fallback melee para creeps antigos ainda vivos
     const combatRampart = priorityTarget.pos.findInRange<StructureRampart>(
       FIND_MY_STRUCTURES,
       1,
@@ -59,6 +102,10 @@ export function runDefenderRole(
       creep.moveTo(priorityTarget, { reusePath: 2 });
     }
     return;
+  }
+
+  if (hasHeal && creep.hits < creep.hitsMax) {
+    creep.heal(creep);
   }
 
   const spawn = creep.room.find(FIND_MY_SPAWNS)[0];

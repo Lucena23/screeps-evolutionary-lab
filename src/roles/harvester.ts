@@ -11,10 +11,30 @@ export function runHarvesterRole(
 ): void {
   const working = updateWorkingState(creep);
   const reusePath = policy.reusePathTicks;
+  const hasHostiles = creep.room.find(FIND_HOSTILE_CREEPS).length > 0;
 
   if (!working) {
     acquireEnergy(creep, reusePath);
     return;
+  }
+
+  // Prioridade 0 (Combate): recarregar Tower imediatamente para abater invasor
+  if (hasHostiles) {
+    const combatTower = creep.pos.findClosestByPath<StructureTower>(
+      FIND_MY_STRUCTURES,
+      {
+        filter: (structure) =>
+          structure.structureType === STRUCTURE_TOWER &&
+          structure.store.getUsedCapacity(RESOURCE_ENERGY) <
+            structure.store.getCapacity(RESOURCE_ENERGY) * 0.9,
+      },
+    );
+    if (combatTower) {
+      if (creep.transfer(combatTower, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+        creep.moveTo(combatTower, { reusePath: 2 });
+      }
+      return;
+    }
   }
 
   // Prioridade 1: Spawn e Extensions

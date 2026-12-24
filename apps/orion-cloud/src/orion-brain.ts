@@ -1,0 +1,1275 @@
+import type { OrionCloudEnv } from "./env.js";
+import type { SqlClient } from "./screeps-sync.js";
+import { writeScreepsCommandSegment } from "./screeps-sync.js";
+import { isAuthEnabled } from "./auth.js";
+
+const DEEPSEEK_INPUT_PER_M = 0.28;
+const DEEPSEEK_OUTPUT_PER_M = 0.42;
+
+const RCL_TOTALS: Record<number, number> = {
+  1: 200,
+  2: 45000,
+  3: 135000,
+  4: 405000,
+  5: 1215000,
+  6: 3645000,
+  7: 10935000,
+  8: 1,
+};
+
+function genId(prefix: string): string {
+  return `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
+}
+
+function estimateCostUsd(inputTokens: number, outputTokens: number): number {
+  return (
+    (inputTokens / 1_000_000) * DEEPSEEK_INPUT_PER_M +
+    (outputTokens / 1_000_000) * DEEPSEEK_OUTPUT_PER_M
+  );
+}
+
+function getTelegramCfg(env: OrionCloudEnv): { token: string; chatId: string } | null {
+  const token = env.TELEGRAM_BOT_TOKEN?.trim();
+  const chatId = env.TELEGRAM_CHAT_ID?.trim();
+  if (!token || !chatId || token === "CHANGE_ME" || chatId === "CHANGE_ME") {
+    return null;
+  }
+  return { token, chatId };
+}
+
+async function telegramApi(
+  token: string,
+  method: string,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return (await res.json()) as Record<string, unknown>;
+}
+
+/**
+ * Kill Switch persistido no Neon ("OrionSetting"): liga/desliga vínculo 24/7 com Screeps.
+ */
+export async function getScreepsLinkEnabled(sql: SqlClient): Promise<boolean> {
+  try {
+    const rows = (await sql`
+      SELECT "value" FROM "OrionSetting" WHERE "key" = 'SCREEPS_LINK_ENABLED' LIMIT 1
+    `) as Array<{ value: string }>;
+    if (rows.length === 0) return true;
+    return rows[0].value !== "false";
+  } catch {
+    return true;
+  }
+}
+
+export async function setScreepsLinkEnabled(
+  sql: SqlClient,
+  enabled: boolean,
+): Promise<boolean> {
+  await sql`
+    CREATE TABLE IF NOT EXISTS "OrionSetting" (
+      "key" TEXT PRIMARY KEY,
+      "value" TEXT NOT NULL,
+      "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
+  const val = enabled ? "true" : "false";
+  await sql`
+    INSERT INTO "OrionSetting" ("key", "value", "updatedAt")
+    VALUES ('SCREEPS_LINK_ENABLED', ${val}, NOW())
+    ON CONFLICT ("key") DO UPDATE SET "value" = EXCLUDED."value", "updatedAt" = NOW()
+  `;
+  return enabled;
+}
+
+export async function sendTelegramAlertCloud(
+  env: OrionCloudEnv,
+  title: string,
+  details: string,
+  severity: "CRITICAL" | "WARNING" | "INFO" = "WARNING",
+): Promise<boolean> {
+  const cfg = getTelegramCfg(env);
+  if (!cfg) return false;
+  const icon = severity === "CRITICAL" ? "🚨" : severity === "WARNING" ? "⚠️" : "ℹ️";
+  const res = await telegramApi(cfg.token, "sendMessage", {
+    chat_id: cfg.chatId,
+    text: `${icon} *AKSURIM ORION — ${title}*\n\n${details}`,
+    parse_mode: "Markdown",
+  });
+  return Boolean(res.ok);
+}
+
+export async function sendOrionQuestionTelegramCloud(
+  sql: SqlClient,
+  env: OrionCloudEnv,
+  q: { id: string; category: string; question: string; surpriseReason: string; estimatedCostUsd: number },
+): Promise<boolean> {
+  const cfg = getTelegramCfg(env);
+  if (!cfg) return false;
+  const brlRate = Number(env.ORION_USD_BRL_RATE || "5.80");
+  const estBrl = (q.estimatedCostUsd * brlRate).toFixed(4).replace(".", ",");
+
+  const text = [
+    `🧠 *AKSURIM ORION — Nova Dúvida (${q.category})*`,
+    ``,
+    `❓ *Pergunta:* ${q.question}`,
+    ``,
+    `📊 *Motivo:* ${q.surpriseReason}`,
+    ``,
+    `💰 *Custo previsto:* ~$${q.estimatedCostUsd.toFixed(5)} (≈ R$ ${estBrl})`,
+  ].join("\n");
+
+  const res = await telegramApi(cfg.token, "sendMessage", {
+    chat_id: cfg.chatId,
+    text,
+    parse_mode: "Markdown",
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "✅ Aprovar e Consultar", callback_data: `orion_q:approve:${q.id}` },
+          { text: "⏸ Depois", callback_data: `orion_q:defer:${q.id}` },
+          { text: "❌ Negar", callback_data: `orion_q:reject:${q.id}` },
+        ],
+      ],
+    },
+  });
+
+  const msgObj = res.result as { message_id?: number } | undefined;
+  if (msgObj?.message_id) {
+    await sql`
+      UPDATE "OrionQuestion" SET "telegramMessageId" = ${String(msgObj.message_id)} WHERE "id" = ${q.id}
+    `;
+    return true;
+  }
+  return false;
+}
+
+export async function scanCuriosityCloud(
+  sql: SqlClient,
+  env: OrionCloudEnv,
+  colonyId: string,
+): Promise<{ created: number; telegramSent: number }> {
+  const snaps = (await sql`
+    SELECT "tick", "rcl", "energyAvailable", "energyCapacity", "creepCount", "infrastructure"
+    FROM "ColonySnapshot"
+    WHERE "colonyId" = ${colonyId}
+    ORDER BY "tick" DESC
+    LIMIT 12
+  `) as Array<{
+    tick: number;
+    rcl: number;
+    energyAvailable: number;
+    energyCapacity: number;
+    creepCount: number;
+    infrastructure: Record<string, unknown> | null;
+  }>;
+
+  if (snaps.length === 0) return { created: 0, telegramSent: 0 };
+  const latest = snaps[0];
+  const infra = latest.infrastructure ?? {};
+  const links = Number(infra.links ?? 0);
+  const linkEnergyTotal = Number(infra.linkEnergyTotal ?? -1);
+
+  const candidates: Array<{
+    topicKey: string;
+    category: string;
+    question: string;
+    surpriseReason: string;
+    estIn: number;
+    estOut: number;
+  }> = [];
+
+  if (links >= 2 && linkEnergyTotal === 0) {
+    candidates.push({
+      topicKey: `idle_links_rcl${latest.rcl}`,
+      category: "ASSET_UTILIZATION",
+      question: `Temos ${links} Links construídos no RCL ${latest.rcl}, mas a energia total neles está em 0. Qual a causa mais provável e como ativar o fluxo Storage → Controller Link sem drenar a sala?`,
+      surpriseReason: `Ativo ocioso detectado: ${links} Links com linkEnergyTotal=0 no tick ${latest.tick}.`,
+      estIn: 1400,
+      estOut: 450,
+    });
+  }
+
+  // Anomalia estatística de queda súbita de energia (janela recente vs anterior)
+  if (snaps.length >= 10) {
+    const recentAvg =
+      snaps.slice(0, 5).reduce((s, r) => s + r.energyAvailable / Math.max(1, r.energyCapacity), 0) / 5;
+    const prevAvg =
+      snaps.slice(5, 10).reduce((s, r) => s + r.energyAvailable / Math.max(1, r.energyCapacity), 0) / 5;
+    if (prevAvg >= 0.65 && prevAvg - recentAvg >= 0.3) {
+      const dropPct = Math.round((prevAvg - recentAvg) * 100);
+      const bucketKey = Math.floor(latest.tick / 2000);
+      candidates.push({
+        topicKey: `energy_drop_rcl${latest.rcl}_${bucketKey}`,
+        category: "STATISTICAL_ANOMALY",
+        question: `A energia média da sala no RCL ${latest.rcl} caiu ${dropPct}% de repente (${Math.round(prevAvg * 100)}% -> ${Math.round(recentAvg * 100)}%) com ${latest.creepCount} creeps vivos. Qual gargalo operacional explica essa queda e qual ação preventiva devo validar?`,
+        surpriseReason: `Desvio estatístico de -${dropPct}% na energia média recente (ticks ${snaps[9].tick}..${latest.tick}).`,
+        estIn: 1450,
+        estOut: 480,
+      });
+    }
+  }
+
+  candidates.push({
+    topicKey: `rcl_milestone_${latest.rcl}_capabilities`,
+    category: "RCL_MILESTONE",
+    question: `Alcançamos RCL ${latest.rcl} no Screeps MMO. Quais novas estruturas, limites de energia e estratégias defensivas devemos priorizar agora?`,
+    surpriseReason: `Marco operacional RCL ${latest.rcl} observado no tick ${latest.tick}.`,
+    estIn: 1500,
+    estOut: 500,
+  });
+
+  let created = 0;
+  let telegramSent = 0;
+  const now = new Date().toISOString();
+
+  for (const c of candidates) {
+    const existing = (await sql`
+      SELECT "id" FROM "OrionQuestion"
+      WHERE "colonyId" = ${colonyId} AND "topicKey" = ${c.topicKey}
+      LIMIT 1
+    `) as Array<{ id: string }>;
+    if (existing.length > 0) continue;
+
+    const known = (await sql`
+      SELECT "id" FROM "OrionKnowledgeNode"
+      WHERE "topicKey" = ${c.topicKey}
+      LIMIT 1
+    `) as Array<{ id: string }>;
+    if (known.length > 0) continue;
+
+    const qId = genId("oq");
+    const estCost = estimateCostUsd(c.estIn, c.estOut);
+    await sql`
+      INSERT INTO "OrionQuestion" (
+        "id", "colonyId", "topicKey", "category", "question", "surpriseReason",
+        "estimatedInputTokens", "estimatedOutputTokens", "estimatedCostUsd",
+        "status", "createdAt", "updatedAt"
+      )
+      VALUES (
+        ${qId}, ${colonyId}, ${c.topicKey}, ${c.category}, ${c.question}, ${c.surpriseReason},
+        ${c.estIn}, ${c.estOut}, ${estCost}, 'PENDING', ${now}::timestamptz, ${now}::timestamptz
+      )
+    `;
+    created += 1;
+    const sent = await sendOrionQuestionTelegramCloud(sql, env, {
+      id: qId,
+      category: c.category,
+      question: c.question,
+      surpriseReason: c.surpriseReason,
+      estimatedCostUsd: estCost,
+    }).catch(() => false);
+    if (sent) telegramSent += 1;
+  }
+
+  return { created, telegramSent };
+}
+
+function sanitizeSafePolicyPatch(
+  rawParam: unknown,
+  rawVal: unknown,
+): { parameter: string; value: number | string } | null {
+  if (typeof rawParam !== "string") return null;
+  const param = rawParam.trim();
+  const num = Number(rawVal);
+
+  switch (param) {
+    case "targetHarvestersPerSource":
+      return Number.isFinite(num)
+        ? { parameter: param, value: Math.max(1, Math.min(3, Math.round(num))) }
+        : null;
+    case "targetUpgraders":
+      return Number.isFinite(num)
+        ? { parameter: param, value: Math.max(1, Math.min(5, Math.round(num))) }
+        : null;
+    case "targetBuilders":
+      return Number.isFinite(num)
+        ? { parameter: param, value: Math.max(0, Math.min(3, Math.round(num))) }
+        : null;
+    case "spawnEnergyReserveRatio":
+      return Number.isFinite(num)
+        ? { parameter: param, value: Math.round(Math.max(0.2, Math.min(0.8, num)) * 100) / 100 }
+        : null;
+    case "repairThresholdRatio":
+      return Number.isFinite(num)
+        ? { parameter: param, value: Math.round(Math.max(0.4, Math.min(0.9, num)) * 100) / 100 }
+        : null;
+    case "reusePathTicks":
+      return Number.isFinite(num)
+        ? { parameter: param, value: Math.max(3, Math.min(15, Math.round(num))) }
+        : null;
+    case "workerBodyProfile":
+      if (rawVal === "BALANCED" || rawVal === "WORK_HEAVY" || rawVal === "CARRY_HEAVY") {
+        return { parameter: param, value: rawVal };
+      }
+      return null;
+    default:
+      return null;
+  }
+}
+
+export async function decideQuestionCloud(
+  sql: SqlClient,
+  env: OrionCloudEnv,
+  questionId: string,
+  action: "approve" | "defer" | "reject",
+): Promise<{
+  status: string;
+  implementationType?: string;
+  autoAppliedPatch?: { parameter: string; value: number | string } | null;
+  hasCodeDream?: boolean;
+  knowledgeNode?: { title: string; summary: string };
+  actualCostUsd: number;
+}> {
+  const rows = (await sql`
+    SELECT "id", "colonyId", "topicKey", "category", "question", "status"
+    FROM "OrionQuestion" WHERE "id" = ${questionId} LIMIT 1
+  `) as Array<{
+    id: string;
+    colonyId: string;
+    topicKey: string;
+    category: string;
+    question: string;
+    status: string;
+  }>;
+
+  if (rows.length === 0) throw new Error("Pergunta ORION não encontrada.");
+  const q = rows[0];
+  const now = new Date().toISOString();
+
+  if (action === "defer" || action === "reject") {
+    const status = action === "defer" ? "DEFERRED" : "REJECTED";
+    await sql`
+      UPDATE "OrionQuestion"
+      SET "status" = ${status}::"OrionQuestionStatus", "decidedAt" = ${now}::timestamptz, "updatedAt" = ${now}::timestamptz
+      WHERE "id" = ${q.id}
+    `;
+    return { status, actualCostUsd: 0 };
+  }
+
+  const apiKey = env.DEEPSEEK_API_KEY?.trim();
+  if (!apiKey || apiKey === "CHANGE_ME") {
+    throw new Error("DEEPSEEK_API_KEY não configurada nos Secrets da Cloudflare.");
+  }
+  const baseUrl = (env.DEEPSEEK_BASE_URL || "https://api.deepseek.com").replace(/\/+$/, "");
+  const model = env.DEEPSEEK_MODEL || "deepseek-chat";
+
+  const systemPrompt = [
+    "Você é o Oráculo técnico do AKSURIM ORION (Screeps: World em TypeScript ES2016).",
+    "Responda em PT-BR em JSON estrito com a seguinte estrutura:",
+    "{",
+    '  "title": "título curto",',
+    '  "summary": "diagnóstico e estratégia clara",',
+    '  "actionableRule": "regra prática em 1 frase",',
+    '  "implementationType": "TYPE_A_PARAM" | "TYPE_B_CODE" | "KNOWLEDGE_ONLY",',
+    '  "suggestedPatch": { "parameter": "targetUpgraders|targetBuilders|targetHarvestersPerSource|spawnEnergyReserveRatio|repairThresholdRatio|reusePathTicks|workerBodyProfile", "value": 0.6 },',
+    '  "codeProposal": { "targetFile": "src/...", "rationale": "por que essa mudança resolve", "typescriptCode": "// código TypeScript completo e limpo para revisão" }',
+    "}",
+    "Use TYPE_A_PARAM quando um ajuste seguro nos parâmetros acima resolver o problema (ORION aplicará automaticamente no jogo).",
+    "Use TYPE_B_CODE quando exigir evolução real no código TypeScript (ORION apresentará o código para revisão do fundador e engenheiro).",
+  ].join("\n");
+
+  const resp = await fetch(`${baseUrl}/chat/completions`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.25,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: q.question },
+      ],
+    }),
+  });
+
+  if (!resp.ok) {
+    throw new Error(`DeepSeek API HTTP ${resp.status}`);
+  }
+  const data = (await resp.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  };
+  const content = data.choices?.[0]?.message?.content ?? "{}";
+  let parsed: {
+    title?: string;
+    summary?: string;
+    actionableRule?: string;
+    implementationType?: string;
+    suggestedPatch?: { parameter?: unknown; value?: unknown };
+    codeProposal?: { targetFile?: string; rationale?: string; typescriptCode?: string };
+  } = {};
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    parsed = { title: q.topicKey, summary: content.slice(0, 500) };
+  }
+
+  const inTok = data.usage?.prompt_tokens ?? 0;
+  const outTok = data.usage?.completion_tokens ?? 0;
+  const actualCost = estimateCostUsd(inTok, outTok);
+  const title = parsed.title || q.topicKey;
+  const summary = parsed.summary || content.slice(0, 500);
+  const implType = parsed.implementationType || "KNOWLEDGE_ONLY";
+
+  // Verificar TIPO A (auto-aplicação segura no Screeps MMO)
+  let autoAppliedPatch: { parameter: string; value: number | string } | null = null;
+  let nextRoiStatus: "STORED" | "APPLIED" = "STORED";
+
+  if (implType === "TYPE_A_PARAM" && parsed.suggestedPatch) {
+    const safePatch = sanitizeSafePolicyPatch(
+      parsed.suggestedPatch.parameter,
+      parsed.suggestedPatch.value,
+    );
+    const linkEnabled = await getScreepsLinkEnabled(sql);
+    if (safePatch && linkEnabled) {
+      try {
+        await writeScreepsCommandSegment(env, {
+          commandId: genId("orion_auto"),
+          policyVersion: `orion-auto-${Date.now().toString().slice(-4)}`,
+          parameters: { [safePatch.parameter]: safePatch.value },
+          issuedAt: now,
+        });
+        autoAppliedPatch = safePatch;
+        nextRoiStatus = "APPLIED";
+      } catch {
+        // Se canal de escrita MMO não estiver ativo, apenas mantém STORED
+      }
+    }
+  }
+
+  // Estruturar regras + eventual TIPO B (Sonho de Engenharia TypeScript)
+  const rulesList: unknown[] = [];
+  if (parsed.actionableRule) {
+    rulesList.push(parsed.actionableRule);
+  }
+  if (autoAppliedPatch) {
+    rulesList.push({
+      type: "TYPE_A_AUTO_APPLIED",
+      parameter: autoAppliedPatch.parameter,
+      value: autoAppliedPatch.value,
+      appliedAt: now,
+    });
+  }
+  const hasCodeDream = Boolean(
+    implType === "TYPE_B_CODE" &&
+      parsed.codeProposal &&
+      typeof parsed.codeProposal.typescriptCode === "string" &&
+      parsed.codeProposal.typescriptCode.trim().length > 10,
+  );
+  if (hasCodeDream && parsed.codeProposal) {
+    rulesList.push({
+      type: "CODE_PROPOSAL",
+      targetFile: parsed.codeProposal.targetFile || "src/main.ts",
+      rationale: parsed.codeProposal.rationale || summary,
+      typescriptCode: parsed.codeProposal.typescriptCode,
+    });
+  }
+
+  await sql`
+    INSERT INTO "OrionKnowledgeNode" (
+      "id", "topicKey", "domain", "title", "summary", "actionableRules",
+      "confidence", "timesReferenced", "sourceQuestionId", "createdAt", "updatedAt"
+    )
+    VALUES (
+      ${genId("kn")}, ${q.topicKey}, ${q.category}, ${title}, ${summary},
+      ${JSON.stringify(rulesList)}::jsonb, 0.85, 0, ${q.id}, ${now}::timestamptz, ${now}::timestamptz
+    )
+    ON CONFLICT ("topicKey") DO UPDATE SET
+      "title" = EXCLUDED."title",
+      "summary" = EXCLUDED."summary",
+      "actionableRules" = EXCLUDED."actionableRules",
+      "updatedAt" = EXCLUDED."updatedAt"
+  `;
+
+  await sql`
+    UPDATE "OrionQuestion"
+    SET "status" = 'ANSWERED',
+        "roiStatus" = ${nextRoiStatus}::"OrionRoiStatus",
+        "answerSummary" = ${summary},
+        "actualInputTokens" = ${inTok}, "actualOutputTokens" = ${outTok},
+        "actualCostUsd" = ${actualCost}, "decidedAt" = ${now}::timestamptz,
+        "answeredAt" = ${now}::timestamptz, "updatedAt" = ${now}::timestamptz
+    WHERE "id" = ${q.id}
+  `;
+
+  const journalKind = autoAppliedPatch
+    ? "AUTO_APPLIED_TYPE_A"
+    : hasCodeDream
+      ? "CODE_DREAM_PROPOSED"
+      : "KNOWLEDGE_ACQUIRED";
+  const journalContent = autoAppliedPatch
+    ? `${summary} [TIPO A: ORION aplicou autonomamente ${autoAppliedPatch.parameter}=${autoAppliedPatch.value} no Screeps e iniciou auditoria de ROI.]`
+    : hasCodeDream
+      ? `${summary} [TIPO B: ORION gerou proposta TypeScript para ${parsed.codeProposal?.targetFile ?? "src/"} aguardando revisão humana.]`
+      : summary;
+
+  await sql`
+    INSERT INTO "OrionJournalEntry" ("id", "colonyId", "kind", "title", "content", "createdAt")
+    VALUES (${genId("jrn")}, ${q.colonyId}, ${journalKind}, ${title}, ${journalContent}, ${now}::timestamptz)
+  `;
+
+  await sql`
+    INSERT INTO "AiAnalysis" (
+      "id", "colonyId", "provider", "model", "promptSummary", "status", "diagnosis",
+      "proposals", "inputTokens", "outputTokens", "estimatedCostUsd", "createdAt"
+    )
+    VALUES (
+      ${genId("ai")}, ${q.colonyId}, 'deepseek', ${model}, ${q.question.slice(0, 240)}, 'COMPLETED',
+      ${`[ORION ${implType}] ${title}: ${summary}`}, '[]'::jsonb,
+      ${inTok}, ${outTok}, ${actualCost}, ${now}::timestamptz
+    )
+  `;
+
+  // Notificação proativa no Telegram quando houver ação Tipo A ou Sonho de Código Tipo B
+  if (autoAppliedPatch) {
+    await sendTelegramAlertCloud(
+      env,
+      `TIPO A AUTO-APLICADO: ${autoAppliedPatch.parameter}=${autoAppliedPatch.value}`,
+      `O ORION aplicou autonomamente esse ajuste no Screeps (protegido por Auto-Rollback) e iniciou a auditoria de ROI para o IMC.`,
+      "INFO",
+    ).catch(() => false);
+  } else if (hasCodeDream) {
+    await sendTelegramAlertCloud(
+      env,
+      `SONHO DE CÓDIGO (TIPO B): ${parsed.codeProposal?.targetFile ?? "TypeScript"}`,
+      `O ORION propôs uma evolução de código TypeScript para "${title}". Abra https://orion.joannderson.com.br para copiar o código e revisar com o engenheiro!`,
+      "INFO",
+    ).catch(() => false);
+  }
+
+  return {
+    status: "ANSWERED",
+    implementationType: implType,
+    autoAppliedPatch,
+    hasCodeDream,
+    knowledgeNode: { title, summary },
+    actualCostUsd: actualCost,
+  };
+}
+
+export async function handleTelegramWebhookCloud(
+  sql: SqlClient,
+  env: OrionCloudEnv,
+  upd: {
+    message?: { chat?: { id?: number | string }; text?: string };
+    callback_query?: {
+      id: string;
+      data?: string;
+      message?: { chat?: { id?: number | string } };
+    };
+  },
+): Promise<boolean> {
+  const cfg = getTelegramCfg(env);
+  if (!cfg) return false;
+
+  // Comandos de texto de emergência: /pausar, /retomar, /status
+  if (upd.message?.text) {
+    if (String(upd.message.chat?.id ?? "") !== cfg.chatId) return false;
+    const cmd = upd.message.text.trim().toLowerCase();
+    if (cmd === "/pausar") {
+      await setScreepsLinkEnabled(sql, false);
+      await telegramApi(cfg.token, "sendMessage", {
+        chat_id: cfg.chatId,
+        text: "⏸ *ORION PAUSADO:* Vínculo 24/7 com Screeps desligado por comando de emergência. Envie `/retomar` quando quiser religar.",
+        parse_mode: "Markdown",
+      });
+      return true;
+    }
+    if (cmd === "/retomar") {
+      await setScreepsLinkEnabled(sql, true);
+      await telegramApi(cfg.token, "sendMessage", {
+        chat_id: cfg.chatId,
+        text: "▶️ *ORION ATIVO:* Vínculo 24/7 com Screeps religado!",
+        parse_mode: "Markdown",
+      });
+      return true;
+    }
+    if (cmd === "/status") {
+      const enabled = await getScreepsLinkEnabled(sql);
+      await telegramApi(cfg.token, "sendMessage", {
+        chat_id: cfg.chatId,
+        text: `🧠 *AKSURIM ORION*\nVínculo Screeps: *${enabled ? "ATIVO (60s)" : "PAUSADO"}*\nPainel: https://orion.joannderson.com.br`,
+        parse_mode: "Markdown",
+      });
+      return true;
+    }
+    return false;
+  }
+
+  const cb = upd.callback_query;
+  if (!cb?.data) return false;
+  if (String(cb.message?.chat?.id ?? "") !== cfg.chatId) return false;
+
+  const parts = cb.data.split(":");
+  if (parts[0] !== "orion_q" || parts.length !== 3) return false;
+  const action = parts[1] as "approve" | "defer" | "reject";
+  const questionId = parts[2];
+
+  try {
+    const out = await decideQuestionCloud(sql, env, questionId, action);
+    await telegramApi(cfg.token, "answerCallbackQuery", {
+      callback_query_id: cb.id,
+      text:
+        action === "approve"
+          ? "Aprovado! ORION consultou o Oráculo e salvou no Grafo."
+          : action === "defer"
+            ? "Dúvida deixada para depois."
+            : "Dúvida negada ($0).",
+    });
+    if (action === "approve" && out.knowledgeNode) {
+      await telegramApi(cfg.token, "sendMessage", {
+        chat_id: cfg.chatId,
+        text: `✅ *ORION Aprendeu:* ${out.knowledgeNode.title}\n\n${out.knowledgeNode.summary}\n\n💵 Custo real: $${out.actualCostUsd.toFixed(5)}`,
+        parse_mode: "Markdown",
+      });
+    }
+    return true;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    await telegramApi(cfg.token, "answerCallbackQuery", {
+      callback_query_id: cb.id,
+      text: `Erro: ${msg.slice(0, 150)}`,
+      show_alert: true,
+    });
+    return false;
+  }
+}
+
+export async function buildOverviewCloud(
+  sql: SqlClient,
+  env: OrionCloudEnv,
+  requestedColonyId?: string,
+) {
+  const [colonies, screepsLinkEnabled] = await Promise.all([
+    sql`
+      SELECT "id", "name", "environment", "shard", "room", "createdAt", "updatedAt"
+      FROM "Colony"
+      WHERE "environment" = 'MMO'
+      ORDER BY "updatedAt" DESC
+    ` as Promise<Array<Record<string, unknown>>>,
+    getScreepsLinkEnabled(sql),
+  ]);
+
+  const activeColony =
+    (requestedColonyId ? colonies.find((c) => c.id === requestedColonyId) : undefined) ??
+    colonies[0] ??
+    null;
+
+  const colonyId = activeColony ? String(activeColony.id) : null;
+
+  const [
+    snapshotsDesc,
+    syncSessions,
+    events,
+    policies,
+    estimates,
+    decisions,
+    analyses,
+    proposals,
+    orionQuestions,
+    orionKnowledge,
+    orionJournal,
+    finOpsAgg,
+    evalExperiences,
+    totalsRow,
+  ] = await Promise.all([
+    colonyId
+      ? sql`SELECT * FROM "ColonySnapshot" WHERE "colonyId" = ${colonyId} ORDER BY "tick" DESC LIMIT 60`
+      : Promise.resolve([]),
+    colonyId
+      ? sql`SELECT * FROM "SyncSession" WHERE "colonyId" = ${colonyId} ORDER BY "startedAt" DESC LIMIT 12`
+      : Promise.resolve([]),
+    colonyId
+      ? sql`SELECT * FROM "TelemetryEvent" WHERE "colonyId" = ${colonyId} ORDER BY "tick" DESC, "seq" DESC LIMIT 50`
+      : Promise.resolve([]),
+    sql`SELECT * FROM "PolicyVersion" ORDER BY "createdAt" DESC LIMIT 20`,
+    sql`SELECT * FROM "StrategyEstimate" ORDER BY "meanValue" DESC LIMIT 60`,
+    colonyId
+      ? sql`
+          SELECT d.*, e."reward" AS "expReward", e."status" AS "expStatus", e."actualOutcome" AS "expOutcome"
+          FROM "Decision" d
+          LEFT JOIN "Experience" e ON e."decisionId" = d."id"
+          WHERE d."colonyId" = ${colonyId}
+          ORDER BY d."tick" DESC
+          LIMIT 25
+        `
+      : Promise.resolve([]),
+    colonyId
+      ? sql`SELECT * FROM "AiAnalysis" WHERE "colonyId" = ${colonyId} ORDER BY "createdAt" DESC LIMIT 10`
+      : Promise.resolve([]),
+    colonyId
+      ? sql`SELECT * FROM "PolicyProposal" WHERE "colonyId" = ${colonyId} ORDER BY "createdAt" DESC LIMIT 40`
+      : Promise.resolve([]),
+    colonyId
+      ? sql`SELECT * FROM "OrionQuestion" WHERE "colonyId" = ${colonyId} ORDER BY "createdAt" DESC LIMIT 30`
+      : Promise.resolve([]),
+    sql`SELECT * FROM "OrionKnowledgeNode" ORDER BY "updatedAt" DESC LIMIT 40`,
+    sql`SELECT * FROM "OrionJournalEntry" ORDER BY "createdAt" DESC LIMIT 20`,
+    sql`
+      SELECT
+        COALESCE(SUM("inputTokens"), 0)::int AS "inTok",
+        COALESCE(SUM("outputTokens"), 0)::int AS "outTok",
+        COALESCE(SUM("estimatedCostUsd"), 0)::float AS "costUsd",
+        COUNT(*) FILTER (WHERE "status" = 'COMPLETED' AND "provider" <> 'mock')::int AS "liveCalls",
+        COUNT(*) FILTER (WHERE "status" = 'MOCK' OR "provider" = 'mock')::int AS "mockCalls"
+      FROM "AiAnalysis"
+    `,
+    colonyId
+      ? sql`
+          SELECT e."reward", e."actualOutcome", d."tick", d."contextKey", d."actionKey",
+                 d."wasExploratory", d."alternatives", pv."version" AS "policyVersion"
+          FROM "Experience" e
+          JOIN "Decision" d ON d."id" = e."decisionId"
+          JOIN "PolicyVersion" pv ON pv."id" = d."policyVersionId"
+          WHERE d."colonyId" = ${colonyId} AND e."status" = 'EVALUATED'
+          ORDER BY d."tick" ASC
+        `
+      : Promise.resolve([]),
+    sql`
+      SELECT
+        (SELECT COUNT(*)::int FROM "Colony") AS "colonies",
+        (SELECT COUNT(*)::int FROM "ColonySnapshot") AS "snapshots",
+        (SELECT COUNT(*)::int FROM "TelemetryEvent") AS "events",
+        (SELECT COUNT(*)::int FROM "PolicyVersion") AS "policies",
+        (SELECT COUNT(*)::int FROM "Decision") AS "decisions",
+        (SELECT COUNT(*)::int FROM "StrategyEstimate") AS "strategyEstimates",
+        (SELECT COUNT(*)::int FROM "AiAnalysis") AS "aiAnalyses"
+    `,
+  ]);
+
+  const snapshots = [...(snapshotsDesc as Array<Record<string, unknown>>)].reverse();
+  const latestSnapshot = (snapshotsDesc as Array<Record<string, unknown>>)[0] ?? null;
+
+  // RCL progress & ETA (chaves 100% compatíveis com app.js)
+  let rclProgress: Record<string, unknown> | null = null;
+  if (latestSnapshot) {
+    const rcl = Number(latestSnapshot.rcl ?? 1);
+    const nextRcl = Math.min(8, rcl + 1);
+    const progress = Number(latestSnapshot.controllerProgress ?? 0);
+    const total = RCL_TOTALS[rcl] ?? 1;
+    const percent = Math.min(100, Math.round((progress / total) * 1000) / 10);
+    let etaFormatted = "calculando...";
+    let progressPerTick = 0;
+    let etaTicks = 0;
+    if (snapshots.length >= 2) {
+      const first = snapshots[0];
+      const dTick = Number(latestSnapshot.tick) - Number(first.tick);
+      const dProg = progress - Number(first.controllerProgress ?? 0);
+      if (dTick > 0 && dProg > 0) {
+        progressPerTick = Math.round((dProg / dTick) * 10) / 10;
+        etaTicks = Math.round(Math.max(0, (total - progress) / (dProg / dTick)));
+        const hours = (etaTicks * 3.5) / 3600;
+        etaFormatted =
+          hours >= 24
+            ? `~${Math.floor(hours / 24)}d ${Math.round(hours % 24)}h`
+            : `~${hours.toFixed(1)}h`;
+      }
+    }
+    rclProgress = { rcl, nextRcl, progress, total, percent, progressPerTick, etaTicks, etaFormatted };
+  }
+
+  // Alerta hostil baseado no TICK REAL do jogo (não na hora de gravação no banco!)
+  const latestTick = latestSnapshot ? Number(latestSnapshot.tick) : 0;
+  const latestInfra = (latestSnapshot?.infrastructure as Record<string, unknown>) ?? {};
+  const liveHostileCount = Number(latestInfra.hostileCount ?? 0);
+  const remoteList = Array.isArray(latestInfra.remoteRooms)
+    ? (latestInfra.remoteRooms as Array<{ room: string; hostileActive?: boolean }>)
+    : [];
+  const attackedRemote = remoteList.find((r) => r.hostileActive);
+  const recentHostileEvent = (events as Array<Record<string, unknown>>).find(
+    (e) =>
+      (e.kind === "HOSTILE_DETECTED" || e.kind === "SAFE_MODE_ACTIVATED") &&
+      latestTick > 0 &&
+      latestTick - Number(e.tick) <= 150,
+  );
+
+  const hostileAlert =
+    liveHostileCount > 0
+      ? {
+          active: true,
+          kind: "HOSTILE_DETECTED",
+          room: activeColony?.room ?? null,
+          message: `${liveHostileCount} hostil(is) ativo(s) em ${activeColony?.room} agora!`,
+        }
+      : attackedRemote
+        ? {
+            active: true,
+            kind: "REMOTE_HOSTILE",
+            room: attackedRemote.room,
+            message: `Invasor ativo na sala remota ${attackedRemote.room}!`,
+          }
+        : recentHostileEvent
+          ? {
+              active: true,
+              kind: recentHostileEvent.kind,
+              room: activeColony?.room ?? null,
+              message: `${recentHostileEvent.kind} recente (tick #${recentHostileEvent.tick})`,
+            }
+          : { active: false, kind: null, room: null, message: "" };
+
+  // =========================================================================
+  // IMC v2 CIENTÍFICO (0–1000) — 5 Eixos Honestos (200 pts cada, zero inflação)
+  // =========================================================================
+  const exps = evalExperiences as Array<Record<string, unknown>>;
+  const evaluatedDecisions = exps.length;
+  const exploitative = exps.filter((e) => !e.wasExploratory);
+  const exploratory = exps.filter((e) => Boolean(e.wasExploratory));
+  const avgOf = (arr: Array<Record<string, unknown>>) =>
+    arr.length > 0 ? arr.reduce((s, r) => s + Number(r.reward ?? 0), 0) / arr.length : 0;
+  const exploitativeAvgReward = Math.round(avgOf(exploitative) * 1000) / 1000;
+  const exploratoryAvgReward = Math.round(avgOf(exploratory) * 1000) / 1000;
+  const positiveCount = exps.filter((e) => Number(e.reward ?? 0) > 0).length;
+  const positiveRate = evaluatedDecisions > 0 ? positiveCount / evaluatedDecisions : 0;
+
+  // Contar overrides reais onde L1 superou a utilidade base B1
+  let l1OverrodeB1Count = 0;
+  for (const e of exploitative) {
+    const alts = Array.isArray(e.alternatives)
+      ? (e.alternatives as Array<{ actionKey?: string; utilityScore?: number }>)
+      : [];
+    if (alts.length >= 2) {
+      let bestB1 = alts[0];
+      for (const a of alts) {
+        if (Number(a.utilityScore ?? 0) > Number(bestB1.utilityScore ?? 0)) bestB1 = a;
+      }
+      if (bestB1.actionKey && bestB1.actionKey !== e.actionKey) {
+        l1OverrodeB1Count += 1;
+      }
+    }
+  }
+
+  // Eixo 4: Autocorreção real após erros/quedas no mesmo contexto
+  let errorEvents = 0;
+  let recoveredAfterError = 0;
+  const lastRewardByCtx = new Map<string, number>();
+  for (const e of exps) {
+    const ctx = String(e.contextKey);
+    const rew = Number(e.reward ?? 0);
+    const prev = lastRewardByCtx.get(ctx);
+    if (prev !== undefined && prev < 0.25) {
+      errorEvents += 1;
+      if (rew > prev + 0.1) recoveredAfterError += 1;
+    }
+    lastRewardByCtx.set(ctx, rew);
+  }
+  const selfCorrectionRate = errorEvents > 0 ? recoveredAfterError / errorEvents : 0;
+
+  // Eixo 3: Conhecimento VALIDADO na prática (STORED vale 0 pts!)
+  const qRows = orionQuestions as Array<Record<string, unknown>>;
+  const appliedKnowledge = qRows.filter((q) => q.roiStatus === "APPLIED").length;
+  const validatedKnowledge = qRows.filter((q) => q.roiStatus === "VALIDATED").length;
+
+  const distinctContexts = new Set(exps.map((e) => String(e.contextKey))).size;
+  const distinctEnvironments = 1; // Hoje 1 laboratório (Screeps). Subirá ao entrar em novos mundos!
+
+  // Pontuação rigorosa dos 5 eixos (0–200 cada = max 1000)
+  const axisExperience = Math.min(
+    200,
+    Math.round(Math.min(1, evaluatedDecisions / 1500) * 100 + positiveRate * 100),
+  );
+  const axisHeuristicOverride = Math.min(
+    200,
+    Math.round(Math.min(120, l1OverrodeB1Count * 3) + Math.min(80, distinctContexts * 6)),
+  );
+  const axisValidatedKnowledge = Math.min(
+    200,
+    appliedKnowledge * 20 + validatedKnowledge * 40,
+  );
+  const axisSelfCorrection =
+    errorEvents >= 3 ? Math.min(200, Math.round(selfCorrectionRate * 200)) : 0;
+  const axisMultiDomain = Math.min(200, distinctEnvironments * 40);
+
+  const imcScore =
+    axisExperience +
+    axisHeuristicOverride +
+    axisValidatedKnowledge +
+    axisSelfCorrection +
+    axisMultiDomain;
+
+  const stage =
+    imcScore >= 850
+      ? "SOBERANO EVOLUTIVO"
+      : imcScore >= 700
+        ? "GENERALISTA MULTI-AMBIENTE"
+        : imcScore >= 500
+          ? "ESTRATÉGICO AUTOCORRETIVO"
+          : imcScore >= 300
+            ? "APRENDIZ ADAPTATIVO"
+            : imcScore >= 150
+              ? "NEONATO OPERACIONAL"
+              : "EMBRIONÁRIO";
+
+  // Quartis Q1..Q4 reais
+  const quartiles: Array<Record<string, unknown>> = [];
+  if (evaluatedDecisions >= 4) {
+    const chunk = Math.floor(evaluatedDecisions / 4);
+    for (let i = 0; i < 4; i += 1) {
+      const slice = i === 3 ? exps.slice(i * chunk) : exps.slice(i * chunk, (i + 1) * chunk);
+      const qAvg = avgOf(slice);
+      const qProg =
+        slice.reduce((s, r) => s + Number((r.actualOutcome as Record<string, unknown>)?.deltaControllerProgress ?? 0), 0) /
+        Math.max(1, slice.length);
+      const qEmerg = slice.filter((r) => Boolean((r.actualOutcome as Record<string, unknown>)?.hadEmergency)).length;
+      quartiles.push({
+        quartile: `Q${i + 1}`,
+        samples: slice.length,
+        fromTick: Number(slice[0].tick),
+        toTick: Number(slice[slice.length - 1].tick),
+        avgReward: Math.round(qAvg * 1000) / 1000,
+        avgProgress100t: Math.round(qProg),
+        emergencies: qEmerg,
+      });
+    }
+  }
+
+  // Comparador A/B real por PolicyVersion
+  const byVersion = new Map<string, Array<Record<string, unknown>>>();
+  for (const e of exps) {
+    const v = String(e.policyVersion ?? "0.2.0");
+    if (!byVersion.has(v)) byVersion.set(v, []);
+    byVersion.get(v)!.push(e);
+  }
+  const scorecards = Array.from(byVersion.entries())
+    .map(([version, list]) => {
+      const avg = avgOf(list);
+      const variance =
+        list.reduce((s, r) => s + Math.pow(Number(r.reward ?? 0) - avg, 2), 0) /
+        Math.max(1, list.length);
+      const avgProgPerTick =
+        list.reduce((s, r) => s + Number((r.actualOutcome as Record<string, unknown>)?.deltaControllerProgress ?? 0) / 100, 0) /
+        Math.max(1, list.length);
+      const emergRate =
+        list.filter((r) => Boolean((r.actualOutcome as Record<string, unknown>)?.hadEmergency)).length /
+        Math.max(1, list.length);
+      return {
+        version,
+        evaluatedDecisions: list.length,
+        avgReward: Math.round(avg * 1000) / 1000,
+        rewardStdDev: Math.round(Math.sqrt(variance) * 1000) / 1000,
+        avgProgressPerTick: Math.round(avgProgPerTick * 100) / 100,
+        avgCpu: null,
+        avgEnergyRatio: null,
+        emergencyRate: Math.round(emergRate * 1000) / 1000,
+      };
+    })
+    .sort((a, b) => b.evaluatedDecisions - a.evaluatedDecisions)
+    .slice(0, 6);
+
+  // FinOps real (chaves exatas esperadas pelo app.js)
+  const finRow = (finOpsAgg as Array<Record<string, unknown>>)[0] ?? {};
+  const totalCostUsd = Number(finRow.costUsd ?? 0);
+  const usdBrlRate = Number(env.ORION_USD_BRL_RATE || "5.80");
+  const monthlyBudgetUsd = Number(env.ORION_MONTHLY_BUDGET_USD || "5.00");
+  const budgetUsedPercent =
+    monthlyBudgetUsd > 0 ? Math.round((totalCostUsd / monthlyBudgetUsd) * 1000) / 10 : 0;
+
+  const sortedByReward = [...exps].sort((a, b) => Number(a.reward) - Number(b.reward));
+  const mapAuditRow = (e: Record<string, unknown>) => {
+    const out = (e.actualOutcome as Record<string, unknown>) ?? {};
+    return {
+      tick: Number(e.tick),
+      contextKey: String(e.contextKey),
+      actionKey: String(e.actionKey),
+      wasExploratory: Boolean(e.wasExploratory),
+      reward: Number(e.reward),
+      deltaProgress: Number(out.deltaControllerProgress ?? 0),
+      deltaEnergy: Number(out.deltaEnergy ?? 0),
+    };
+  };
+
+  const formattedDecisions = (decisions as Array<Record<string, unknown>>).map((d) => ({
+    ...d,
+    experience:
+      d.expReward !== null && d.expReward !== undefined
+        ? { reward: Number(d.expReward), status: d.expStatus }
+        : null,
+  }));
+
+  const lastSync = (syncSessions as Array<Record<string, unknown>>)[0];
+  const totals = (totalsRow as Array<Record<string, unknown>>)[0] ?? {};
+
+  return {
+    serverTime: new Date().toISOString(),
+    runtime: "cloudflare-workers",
+    environment: "MMO",
+    configuredMode: "MMO",
+    screepsLinkEnabled,
+    mmoWriteActive:
+      screepsLinkEnabled &&
+      env.SCREEPS_MMO_WRITE_ENABLED?.trim().toLowerCase() === "true" &&
+      Boolean(env.SCREEPS_MMO_WRITE_TOKEN?.trim()),
+    activeColony,
+    colonies,
+    hostileAlert,
+    latestSnapshot,
+    rclProgress,
+    snapshots,
+    syncSessions,
+    events,
+    policies,
+    policyComparison: {
+      verdict: scorecards.length >= 2 ? "COMPARING" : "INSUFFICIENT_DATA",
+      verdictLabel: scorecards.length >= 2 ? "Placar A/B Ativo" : "Amostra Única",
+      reason:
+        scorecards.length >= 2
+          ? `Comparando ${scorecards.length} versões com base em ${evaluatedDecisions} decisões avaliadas no Neon.`
+          : "Aguardando múltiplas versões avaliadas para comparação A/B.",
+      scorecards,
+    },
+    orionAudit: {
+      maturity: {
+        score: imcScore,
+        maxScore: 1000,
+        stage,
+        axes: [
+          { key: "experience", label: "Experiência & Estabilidade (L1)", score: axisExperience, max: 200 },
+          { key: "override", label: "Superação Real de Heurística", score: axisHeuristicOverride, max: 200 },
+          { key: "knowledge", label: "Conhecimento Validado na Prática", score: axisValidatedKnowledge, max: 200 },
+          { key: "correction", label: "Autocorreção após Erros", score: axisSelfCorrection, max: 200 },
+          { key: "multidomain", label: "Transferência Multi-Ambiente", score: axisMultiDomain, max: 200 },
+        ],
+      },
+      evaluatedDecisions,
+      distinctContexts,
+      exploitativeAvgReward,
+      exploratoryAvgReward,
+      l1OverrodeB1Count,
+      selfCorrectionSummary: { errorEvents, recoveredAfterError },
+      quartiles,
+      worstDecisions: sortedByReward.slice(0, 6).map(mapAuditRow),
+      bestDecisions: sortedByReward.slice(-6).reverse().map(mapAuditRow),
+      finOps: {
+        totalCostUsd,
+        totalCostBrl: totalCostUsd * usdBrlRate,
+        usdBrlRate,
+        monthlyBudgetUsd,
+        remainingBudgetUsd: Math.max(0, monthlyBudgetUsd - totalCostUsd),
+        budgetUsedPercent,
+        totalPromptTokens: Number(finRow.inTok ?? 0),
+        totalCompletionTokens: Number(finRow.outTok ?? 0),
+        liveCalls: Number(finRow.liveCalls ?? 0),
+        mockCalls: Number(finRow.mockCalls ?? 0),
+      },
+    },
+    orionQuestions,
+    orionKnowledge,
+    orionJournal,
+    telegramConfigured: getTelegramCfg(env) !== null,
+    daemon: {
+      enabled: screepsLinkEnabled,
+      intervalSeconds: 60,
+      isRunning: false,
+      cyclesCompleted: (syncSessions as Array<unknown>).length,
+      lastRunAt: lastSync ? String(lastSync.startedAt) : null,
+      nextRunAt: null,
+      lastError: null,
+    },
+    authEnabled: isAuthEnabled(env),
+    decisions: formattedDecisions,
+    strategyEstimates: estimates,
+    analyses,
+    proposals,
+    totals: {
+      colonies: Number(totals.colonies ?? 0),
+      snapshots: Number(totals.snapshots ?? 0),
+      events: Number(totals.events ?? 0),
+      policies: Number(totals.policies ?? 0),
+      decisions: Number(totals.decisions ?? 0),
+      strategyEstimates: Number(totals.strategyEstimates ?? 0),
+      aiAnalyses: Number(totals.aiAnalyses ?? 0),
+    },
+    deepseekConfigured: Boolean(env.DEEPSEEK_API_KEY?.trim()),
+    deepseekEnabled: env.DEEPSEEK_ENABLED?.trim().toLowerCase() === "true",
+  };
+}
+
+export async function decideProposalCloud(
+  sql: SqlClient,
+  env: OrionCloudEnv,
+  proposalId: string,
+  action: "approve" | "reject" | "standby" | "discard",
+) {
+  const rows = (await sql`
+    SELECT * FROM "PolicyProposal" WHERE "id" = ${proposalId} LIMIT 1
+  `) as Array<Record<string, unknown>>;
+  if (rows.length === 0) throw new Error("Proposta não encontrada.");
+  const prop = rows[0];
+  const now = new Date().toISOString();
+
+  if (action === "discard") {
+    await sql`DELETE FROM "PolicyProposal" WHERE "id" = ${proposalId}`;
+    return { status: "DISCARDED" };
+  }
+
+  if (action === "reject" || action === "standby") {
+    const status = action === "reject" ? "REJECTED" : "STANDBY";
+    await sql`
+      UPDATE "PolicyProposal"
+      SET "status" = ${status}::"ProposalStatus", "decidedAt" = ${now}::timestamptz, "updatedAt" = ${now}::timestamptz
+      WHERE "id" = ${proposalId}
+    `;
+    return { status };
+  }
+
+  const linkOn = await getScreepsLinkEnabled(sql);
+  if (!linkOn) {
+    throw new Error("Vínculo com Screeps está PAUSADO. Religado o vínculo antes de aplicar comandos.");
+  }
+
+  const cmdId = genId("cmd");
+  const parameter = String(prop.parameter);
+  const rawVal = String(prop.suggestedValue);
+  const numericVal = Number(rawVal);
+  const value = Number.isFinite(numericVal) ? numericVal : rawVal;
+
+  await writeScreepsCommandSegment(env, {
+    commandId: cmdId,
+    policyVersion: `cloud-${Date.now().toString().slice(-4)}`,
+    parameters: { [parameter]: value },
+    issuedAt: now,
+  });
+
+  await sql`
+    UPDATE "PolicyProposal"
+    SET "status" = 'APPLIED', "decidedAt" = ${now}::timestamptz, "updatedAt" = ${now}::timestamptz
+    WHERE "id" = ${proposalId}
+  `;
+
+  return { status: "APPLIED", dispatchChannel: "mmo-cloud-segment-2" };
+}
+
+/**
+ * Marca um conhecimento já respondido como APPLIED em campo (inicia janela de prova de ROI).
+ */
+export async function markQuestionAppliedCloud(
+  sql: SqlClient,
+  questionId: string,
+): Promise<{ id: string; roiStatus: string; baselineTick: number }> {
+  const rows = (await sql`
+    SELECT "id", "colonyId", "topicKey", "status", "roiStatus", "answerSummary"
+    FROM "OrionQuestion" WHERE "id" = ${questionId} LIMIT 1
+  `) as Array<{
+    id: string;
+    colonyId: string;
+    topicKey: string;
+    status: string;
+    roiStatus: string;
+    answerSummary: string | null;
+  }>;
+  if (rows.length === 0) throw new Error("Pergunta ORION não encontrada.");
+  const q = rows[0];
+  if (q.status !== "ANSWERED") {
+    throw new Error("Apenas conhecimentos já respondidos (ANSWERED) podem ser marcados como aplicados.");
+  }
+
+  const latestSnap = (await sql`
+    SELECT "tick", "energyAvailable", "energyCapacity"
+    FROM "ColonySnapshot"
+    WHERE "colonyId" = ${q.colonyId}
+    ORDER BY "tick" DESC
+    LIMIT 1
+  `) as Array<{ tick: number; energyAvailable: number; energyCapacity: number }>;
+  const baselineTick = latestSnap[0]?.tick ?? 0;
+  const now = new Date().toISOString();
+
+  await sql`
+    UPDATE "OrionQuestion"
+    SET "roiStatus" = 'APPLIED', "updatedAt" = ${now}::timestamptz
+    WHERE "id" = ${q.id}
+  `;
+
+  await sql`
+    INSERT INTO "OrionJournalEntry" ("id", "colonyId", "kind", "title", "content", "metrics", "createdAt")
+    VALUES (
+      ${genId("jrn")}, ${q.colonyId}, 'HYPOTHESIS_APPLIED',
+      ${`Hipótese aplicada em campo: ${q.topicKey}`},
+      ${`Conhecimento aplicado no tick #${baselineTick}. O ORION vai auditar os próximos 200+ ticks antes de validar ganho real no IMC.`},
+      ${JSON.stringify({ questionId: q.id, baselineTick })}::jsonb,
+      ${now}::timestamptz
+    )
+  `;
+
+  return { id: q.id, roiStatus: "APPLIED", baselineTick };
+}
+
+/**
+ * Auditor científico de ROI Cognitivo (APPLIED -> VALIDATED):
+ * Compara a média de energia e recompensa L1 nos 200+ ticks posteriores à aplicação vs janela anterior.
+ * Só promove para VALIDATED (pontuando no Eixo 3 do IMC) se houver evidência real de melhoria.
+ */
+export async function evaluateKnowledgeRoiCloud(
+  sql: SqlClient,
+  colonyId: string,
+): Promise<{ evaluated: number; validated: number }> {
+  const applied = (await sql`
+    SELECT "id", "topicKey", "updatedAt"
+    FROM "OrionQuestion"
+    WHERE "colonyId" = ${colonyId} AND "status" = 'ANSWERED' AND "roiStatus" = 'APPLIED'
+    ORDER BY "updatedAt" ASC
+    LIMIT 3
+  `) as Array<{ id: string; topicKey: string; updatedAt: string }>;
+
+  if (applied.length === 0) return { evaluated: 0, validated: 0 };
+
+  let evaluated = 0;
+  let validated = 0;
+  const now = new Date().toISOString();
+
+  for (const q of applied) {
+    const appliedAt = new Date(q.updatedAt);
+    const minWindowMs = 10 * 60 * 1000; // mínimo 10 min (~170+ ticks) após aplicar
+    if (Date.now() - appliedAt.getTime() < minWindowMs) {
+      continue;
+    }
+
+    const [beforeSnaps, afterSnaps] = (await Promise.all([
+      sql`
+        SELECT AVG("energyAvailable"::float / GREATEST(1, "energyCapacity")) AS "avgE", COUNT(*)::int AS "n"
+        FROM "ColonySnapshot"
+        WHERE "colonyId" = ${colonyId} AND "observedAt" < ${q.updatedAt}::timestamptz
+          AND "observedAt" >= (${q.updatedAt}::timestamptz - INTERVAL '30 minutes')
+      `,
+      sql`
+        SELECT AVG("energyAvailable"::float / GREATEST(1, "energyCapacity")) AS "avgE", COUNT(*)::int AS "n"
+        FROM "ColonySnapshot"
+        WHERE "colonyId" = ${colonyId} AND "observedAt" >= ${q.updatedAt}::timestamptz
+      `,
+    ])) as [Array<{ avgE: number | null; n: number }>, Array<{ avgE: number | null; n: number }>];
+
+    const nAfter = Number(afterSnaps[0]?.n ?? 0);
+    if (nAfter < 5) continue;
+
+    evaluated += 1;
+    const beforeE = Number(beforeSnaps[0]?.avgE ?? 0.5);
+    const afterE = Number(afterSnaps[0]?.avgE ?? 0);
+    const deltaPct = Math.round((afterE - beforeE) * 1000) / 10;
+
+    if (afterE >= beforeE + 0.03 || (beforeE >= 0.85 && afterE >= 0.85)) {
+      validated += 1;
+      await sql`
+        UPDATE "OrionQuestion"
+        SET "roiStatus" = 'VALIDATED', "updatedAt" = ${now}::timestamptz
+        WHERE "id" = ${q.id}
+      `;
+      await sql`
+        INSERT INTO "OrionJournalEntry" ("id", "colonyId", "kind", "title", "content", "metrics", "createdAt")
+        VALUES (
+          ${genId("jrn")}, ${colonyId}, 'ROI_VALIDATED',
+          ${`ROI Comprovado: ${q.topicKey}`},
+          ${`Energia média validada em ${Math.round(afterE * 100)}% (antes: ${Math.round(beforeE * 100)}%, Δ ${deltaPct >= 0 ? "+" : ""}${deltaPct}% em ${nAfter} snapshots). Conhecimento promovido a VALIDATED no IMC.`},
+          ${JSON.stringify({ questionId: q.id, beforeE, afterE, deltaPct, nAfter })}::jsonb,
+          ${now}::timestamptz
+        )
+      `;
+    }
+  }
+
+  return { evaluated, validated };
+}

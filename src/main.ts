@@ -189,9 +189,14 @@ export function loop(): void {
       const towersCount = myStructures.filter(
         (s) => s.structureType === STRUCTURE_TOWER,
       ).length;
-      const linksCount = myStructures.filter(
-        (s) => s.structureType === STRUCTURE_LINK,
-      ).length;
+      const myLinks = myStructures.filter(
+        (s): s is StructureLink => s.structureType === STRUCTURE_LINK,
+      );
+      const linksCount = myLinks.length;
+      const linkEnergyTotal = myLinks.reduce(
+        (sum, l) => sum + l.store.getUsedCapacity(RESOURCE_ENERGY),
+        0,
+      );
       const containersCount = room.find(FIND_STRUCTURES, {
         filter: (s) => s.structureType === STRUCTURE_CONTAINER,
       }).length;
@@ -248,6 +253,7 @@ export function loop(): void {
           containers: containersCount,
           towers: towersCount,
           links: linksCount,
+          linkEnergyTotal,
           hasStorage: Boolean(room.storage),
           storageEnergy,
           staticMiningActive: spawnEval.staticMiningActive,

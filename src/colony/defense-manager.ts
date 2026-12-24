@@ -64,11 +64,11 @@ export function runRoomDefense(
         }
       }
     } else {
-      // Prioridade 3: manutenção de estruturas críticas e Ramparts mantendo reserva de 50% p/ combate
+      // Prioridade 3: manutenção de estruturas críticas e Ramparts mantendo reserva de 70% p/ combate
       const repairTarget = findCriticalRepairTarget(room, 0.55);
       if (repairTarget) {
         for (const tower of towers) {
-          if (tower.store.getUsedCapacity(RESOURCE_ENERGY) > 500) {
+          if (tower.store.getUsedCapacity(RESOURCE_ENERGY) > 700) {
             tower.repair(repairTarget);
           }
         }
@@ -91,17 +91,29 @@ export function runRoomDefense(
     !controller.safeModeCooldown
   ) {
     const spawnDamaged = spawn.hits < spawn.hitsMax * 0.9;
-    const dangerCloseWithoutTower =
-      towers.length === 0 &&
-      spawn.pos.getRangeTo(priorityTarget.pos) <= 4 &&
-      (priorityTarget.getActiveBodyparts(ATTACK) > 0 ||
-        priorityTarget.getActiveBodyparts(RANGED_ATTACK) > 0);
+    const isArmedHostile =
+      priorityTarget.getActiveBodyparts(ATTACK) > 0 ||
+      priorityTarget.getActiveBodyparts(RANGED_ATTACK) > 0;
+    const hasArmedTower = towers.some(
+      (t) => t.store.getUsedCapacity(RESOURCE_ENERGY) >= 10,
+    );
+    const hasActiveDefender =
+      room.find(FIND_MY_CREEPS, {
+        filter: (c) => c.memory.role === "defender",
+      }).length > 0;
+    const dangerCloseUnarmed =
+      isArmedHostile &&
+      spawn.pos.getRangeTo(priorityTarget.pos) <= 6 &&
+      !hasArmedTower &&
+      !hasActiveDefender;
 
-    if (spawnDamaged || dangerCloseWithoutTower) {
+    if (spawnDamaged || dangerCloseUnarmed) {
       const res = controller.activateSafeMode();
       if (res === OK) {
         recordTelemetryEvent(state, room.name, "SAFE_MODE_ACTIVATED", {
-          reason: spawnDamaged ? "spawn_damaged" : "hostile_near_spawn",
+          reason: spawnDamaged
+            ? "spawn_damaged"
+            : "hostile_near_spawn_towers_empty",
           hostileOwner: priorityTarget.owner.username,
           spawnHits: spawn.hits,
         });
