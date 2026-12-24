@@ -44,7 +44,10 @@
       </div>
 
       <nav class="nav">
-        <button class="nav-item active" data-tab="orion">ORION · Consciência</button>
+        <button class="nav-item active" data-tab="orion">
+          <span>ORION · Consciência</span>
+          <span id="nav-orion-badge" class="nav-badge hidden">0</span>
+        </button>
         <button class="nav-item" data-tab="cockpit">Laboratório · Screeps</button>
         <button class="nav-item" data-tab="evolution">Evolução &amp; Governança</button>
         <button class="nav-item" data-tab="offline">Telemetria 24/7</button>
@@ -90,6 +93,15 @@
       </header>
 
       <div id="banner" class="banner hidden"></div>
+
+      <!-- CARD DE ATENÇÃO DO OPERADOR (visível no topo apenas quando há pendências reais) -->
+      <div id="operator-attention-card" class="attention-card hidden">
+        <div class="attention-header">
+          <div class="attention-title">🔔 Atenção do Operador — Ações aguardando você</div>
+          <span id="attention-count-tag" class="card-tag">0 itens</span>
+        </div>
+        <div id="operator-attention-list" class="attention-list"></div>
+      </div>
 
       <div class="content-scroll">
 
@@ -385,7 +397,9 @@
             <h2>Motor de Curiosidade do ORION (Dúvidas &amp; Aprovação de Custo)</h2>
             <div class="event-filters">
               <span class="card-tag" id="orion-telegram-tag">Telegram: Opcional</span>
-              <button class="btn-primary btn-xs" id="btn-orion-scan">Varredura de Curiosidade</button>
+              <button class="btn-link-toggle link-on btn-xs" id="btn-curiosity-toggle" title="Liga ou pausa a Auto-Reflexão Livre (teto rígido de $0.01/dia)">● CURIOSIDADE AUTÊNTICA: ATIVA</button>
+              <button class="btn-secondary btn-xs" id="btn-orion-reflect" title="Pede ao ORION para refletir livremente sobre o Raio-X das salas e gerar 1 pergunta original">Refletir Agora</button>
+              <button class="btn-primary btn-xs" id="btn-orion-scan">Varredura ($0)</button>
             </div>
           </div>
           <p class="ab-reason">
@@ -418,6 +432,9 @@
           </div>
         </div>
 
+        <details class="audit-details">
+          <summary class="audit-summary">📊 Ver Auditoria Estatística Completa (Evolução Q1–Q4 · Maiores Erros &amp; Melhores Acertos)</summary>
+          <div class="audit-details-body">
         <div class="card">
           <div class="card-header">
             <h2>Evolução Cognitiva por Quartil (Q1 → Q4)</h2>
@@ -483,6 +500,8 @@
             </div>
           </div>
         </div>
+          </div>
+        </details>
       </section>
       </div>
     </main>

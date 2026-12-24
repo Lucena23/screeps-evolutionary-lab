@@ -13,6 +13,7 @@ export interface OrionCloudEnv {
   DEEPSEEK_MODEL?: string;
   DEEPSEEK_ENABLED?: string;
   ORION_MONTHLY_BUDGET_USD?: string;
+  ORION_DAILY_BUDGET_USD?: string;
   ORION_USD_BRL_RATE?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_CHAT_ID?: string;

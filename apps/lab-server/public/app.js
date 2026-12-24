@@ -388,7 +388,20 @@ function renderOverview(data) {
     $("orion-cost-brl").textContent = `≈ R$ ${Number(fin.totalCostBrl).toFixed(2).replace(".", ",")} · ${fin.liveCalls} reais (${fin.mockCalls} mock)`;
     $("orion-budget-rem").textContent = `$${Number(fin.remainingBudgetUsd).toFixed(4)}`;
     $("orion-budget-bar").style.width = `${Math.min(100, fin.budgetUsedPercent)}%`;
-    $("orion-tokens-total").textContent = `${(fin.totalPromptTokens + fin.totalCompletionTokens).toLocaleString("pt-BR")} tokens (${fin.budgetUsedPercent}% do teto $${fin.monthlyBudgetUsd})`;
+    const dailyInfo =
+      fin.dailyBudgetUsd != null
+        ? ` · Hoje: $${Number(fin.dailySpentUsd || 0).toFixed(4)} / $${Number(fin.dailyBudgetUsd).toFixed(2)}`
+        : "";
+    $("orion-tokens-total").textContent = `${(fin.totalPromptTokens + fin.totalCompletionTokens).toLocaleString("pt-BR")} tokens (${fin.budgetUsedPercent}% mês${dailyInfo})`;
+
+    const curBtn = $("btn-curiosity-toggle");
+    if (curBtn) {
+      const curOn = data.freeCuriosityEnabled !== false;
+      curBtn.className = `btn-link-toggle btn-xs ${curOn ? "link-on" : "link-off"}`;
+      curBtn.textContent = curOn
+        ? "● CURIOSIDADE AUTÊNTICA: ATIVA"
+        : "○ CURIOSIDADE AUTÊNTICA: PAUSADA";
+    }
 
     $("orion-contexts-tag").textContent = `${audit.distinctContexts} contextos observados`;
 
@@ -470,10 +483,14 @@ function renderOverview(data) {
           const answerHtml = q.answerSummary
             ? `<div class="proposal-values"><strong>Aprendido:</strong> ${escapeHtml(q.answerSummary)} <span class="muted">(Custo real: $${Number(q.actualCostUsd || 0).toFixed(5)})</span></div>`
             : "";
+          const roomChip = q.roomName
+            ? `<span class="room-tag">${escapeHtml(q.roomName)}</span>`
+            : "";
           return `
-            <div class="proposal-card status-${escapeHtml(q.status)}">
+            <div class="proposal-card status-${escapeHtml(q.status)}" data-question-card="${escapeHtml(q.id)}">
               <div class="proposal-top">
                 <div class="proposal-meta">
+                  ${roomChip}
                   <span class="proposal-param">${escapeHtml(q.category)}</span>
                   <span class="proposal-tag">${escapeHtml(q.topicKey)}</span>
                   <span class="proposal-status">${escapeHtml(q.status)}</span>
@@ -534,10 +551,13 @@ function renderOverview(data) {
               `;
             }
 
+            const nodeRoomChip = n.roomName
+              ? `<span class="room-tag">${escapeHtml(n.roomName)}</span> `
+              : "";
             return `
-              <div class="analysis-item">
+              <div class="analysis-item" data-knowledge-card="${escapeHtml(n.id)}">
                 <div class="analysis-meta">
-                  <span><code>${escapeHtml(n.domain)}</code> · <strong>${escapeHtml(n.title)}</strong></span>
+                  <span>${nodeRoomChip}<code>${escapeHtml(n.domain)}</code> · <strong>${escapeHtml(n.title)}</strong></span>
                   <span>Reaproveitado ${escapeHtml(n.timesReferenced)}x ($0)</span>
                 </div>
                 <div class="analysis-diagnosis">${escapeHtml(n.summary)}</div>
@@ -574,8 +594,9 @@ function renderOverview(data) {
       : `<div class="analysis-item"><div class="analysis-diagnosis">Diário aguardando primeiras descobertas ou autocríticas do ORION.</div></div>`;
   }
 
-  // Renderizar Cérebro Neural SVG vivo do ORION
+  // Renderizar Cérebro Neural SVG vivo do ORION + Card de Atenção do Operador
   renderOrionBrainHero(data);
+  renderOperatorAttention(data);
 
   // Políticas
   const policiesBody = $("policies-body");
@@ -825,6 +846,7 @@ async function fetchOverview() {
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
+    window.__lastOverviewData = data;
     renderOverview(data);
     renderDaemonStatus(data.daemon, data.authEnabled, data.screepsLinkEnabled, data.runtime);
     $("db-dot").className = "dot dot-ok";
@@ -833,6 +855,67 @@ async function fetchOverview() {
     $("db-dot").className = "dot dot-err";
     $("db-status").textContent = "Erro ao consultar API";
     showBanner(`Erro ao carregar dados: ${err.message}`, "err");
+  }
+}
+
+async function toggleFreeCuriosity() {
+  const btn = $("btn-curiosity-toggle");
+  if (!btn) return;
+  btn.disabled = true;
+  try {
+    const res = await fetch("/api/orion/curiosity/toggle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    renderOverview(data.overview);
+    showBanner(
+      data.freeCuriosityEnabled
+        ? "Curiosidade Autêntica ATIVADA (teto rígido de $0.01/dia)."
+        : "Curiosidade Autêntica PAUSADA.",
+      data.freeCuriosityEnabled ? "ok" : "err",
+    );
+  } catch (err) {
+    showBanner(`Erro ao alternar curiosidade: ${err.message}`, "err");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function triggerAuthenticReflection() {
+  const btn = $("btn-orion-reflect");
+  if (!btn) return;
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = "Refletindo...";
+  try {
+    const res = await fetch("/api/orion/curiosity/reflect", { method: "POST" });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    renderOverview(data.overview);
+    const r = data.reflection;
+    if (r?.status === "CREATED") {
+      showBanner(`ORION formulou uma dúvida autêntica: "${r.question}"`, "ok");
+    } else if (r?.status === "RESOLVED_BY_MEMORY") {
+      showBanner(
+        `ORION consultou a própria memória ($0) e encontrou resposta no nó "${r.matchedNodeTitle}"!`,
+        "ok",
+      );
+    } else if (r?.status === "BUDGET_REACHED") {
+      showBanner(
+        `Teto diário atingido ($${Number(r.dailySpentUsd).toFixed(4)} / $${Number(r.dailyBudgetUsd).toFixed(2)}). ORION aguarda o próximo ciclo de 24h.`,
+        "err",
+      );
+    } else {
+      showBanner(`Reflexão concluída (${r?.status || "OK"}).`, "ok");
+    }
+  } catch (err) {
+    showBanner(`Erro na reflexão autêntica: ${err.message}`, "err");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
   }
 }
 
@@ -957,6 +1040,130 @@ async function triggerSync() {
     btn.disabled = false;
     btn.textContent = "Sincronizar Agora";
   }
+}
+
+function getSeenAttentionIds() {
+  try {
+    const raw = localStorage.getItem("orion_seen_attention_ids");
+    return new Set(raw ? JSON.parse(raw) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function markAttentionIdSeen(key) {
+  try {
+    const seen = getSeenAttentionIds();
+    seen.add(key);
+    localStorage.setItem("orion_seen_attention_ids", JSON.stringify(Array.from(seen).slice(-200)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function activateTab(tabName) {
+  document.querySelectorAll(".nav-item").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tabName);
+  });
+  document.querySelectorAll(".tab-panel").forEach((p) => {
+    p.classList.toggle("active", p.id === `tab-${tabName}`);
+  });
+}
+
+function renderOperatorAttention(data) {
+  const card = $("operator-attention-card");
+  const listEl = $("operator-attention-list");
+  const countTag = $("attention-count-tag");
+  const badge = $("nav-orion-badge");
+  if (!card || !listEl) return;
+
+  const seen = getSeenAttentionIds();
+  const items = [];
+
+  // 1. Dúvidas PENDING do ORION (de qualquer sala!)
+  const pendingQs = (data.orionQuestions || []).filter((q) => q.status === "PENDING");
+  for (const q of pendingQs) {
+    const roomBadge = q.roomName ? `<span class="room-tag">${escapeHtml(q.roomName)}</span>` : "";
+    items.push({
+      html: `
+        <div class="attention-item">
+          <div class="attention-text">
+            <span>❓</span>
+            ${roomBadge}
+            <strong>Dúvida ORION:</strong>
+            <span>${escapeHtml(String(q.question || "").slice(0, 110))}${String(q.question || "").length > 110 ? "..." : ""}</span>
+          </div>
+          <div class="attention-actions">
+            <button class="btn-xs btn-approve" data-att-jump-tab="orion" data-att-jump-sel="[data-question-card='${escapeHtml(q.id)}']">Abrir Dúvida</button>
+          </div>
+        </div>
+      `,
+    });
+  }
+
+  // 2. Sonhos de Engenharia TypeScript (Tipo B) ainda não marcados como vistos
+  const kNodes = data.orionKnowledge || [];
+  for (const n of kNodes) {
+    const rules = Array.isArray(n.actionableRules) ? n.actionableRules : [];
+    const dream = rules.find(
+      (r) => typeof r === "object" && r !== null && r.type === "CODE_PROPOSAL" && r.typescriptCode,
+    );
+    if (!dream) continue;
+    const seenKey = `dream:${n.id}:${n.updatedAt || ""}`;
+    if (seen.has(seenKey)) continue;
+    const roomBadge = n.roomName ? `<span class="room-tag">${escapeHtml(n.roomName)}</span>` : "";
+    items.push({
+      html: `
+        <div class="attention-item">
+          <div class="attention-text">
+            <span>💡</span>
+            ${roomBadge}
+            <strong>TypeScript do ORION:</strong>
+            <span>${escapeHtml(n.title)} (<code>${escapeHtml(dream.targetFile || "src/")}</code>)</span>
+          </div>
+          <div class="attention-actions">
+            <button class="btn-xs btn-approve" data-att-jump-tab="orion" data-att-jump-sel="[data-knowledge-card='${escapeHtml(n.id)}']">Ver / Copiar TS</button>
+            <button class="btn-xs btn-standby" data-att-seen="${escapeHtml(seenKey)}">✓ Marcar visto</button>
+          </div>
+        </div>
+      `,
+    });
+  }
+
+  // 3. Propostas de política PENDING
+  const pendingProps = (data.proposals || []).filter((p) => p.status === "PENDING");
+  if (pendingProps.length > 0) {
+    items.push({
+      html: `
+        <div class="attention-item">
+          <div class="attention-text">
+            <span>⚖️</span>
+            <strong>${pendingProps.length} proposta(s) de política</strong> aguardando decisão em Evolução &amp; Governança.
+          </div>
+          <div class="attention-actions">
+            <button class="btn-xs btn-standby" data-att-jump-tab="evolution" data-att-jump-sel="#proposals-queue">Revisar</button>
+          </div>
+        </div>
+      `,
+    });
+  }
+
+  if (badge) {
+    badge.textContent = String(items.length);
+    badge.classList.toggle("hidden", items.length === 0);
+  }
+  if (countTag) {
+    countTag.textContent = `${items.length} ${items.length === 1 ? "item" : "itens"}`;
+  }
+
+  if (items.length === 0) {
+    card.classList.add("hidden");
+    listEl.innerHTML = "";
+    return;
+  }
+
+  card.classList.remove("hidden");
+  listEl.innerHTML = items.map((i) => i.html).join("");
 }
 
 function setupTabs() {
@@ -1279,6 +1486,12 @@ document.addEventListener("DOMContentLoaded", () => {
   if ($("btn-orion-scan")) {
     $("btn-orion-scan").addEventListener("click", () => void triggerOrionScan());
   }
+  if ($("btn-curiosity-toggle")) {
+    $("btn-curiosity-toggle").addEventListener("click", () => void toggleFreeCuriosity());
+  }
+  if ($("btn-orion-reflect")) {
+    $("btn-orion-reflect").addEventListener("click", () => void triggerAuthenticReflection());
+  }
   if ($("orion-questions-list")) {
     $("orion-questions-list").addEventListener("click", (ev) => {
       const applyBtn = ev.target.closest("button[data-orion-apply]");
@@ -1289,6 +1502,35 @@ document.addEventListener("DOMContentLoaded", () => {
       const btn = ev.target.closest("button[data-orion-qid]");
       if (!btn) return;
       void decideOrionQuestionUi(btn.dataset.orionQid, btn.dataset.orionAction);
+    });
+  }
+  if ($("operator-attention-list")) {
+    $("operator-attention-list").addEventListener("click", (ev) => {
+      const seenBtn = ev.target.closest("button[data-att-seen]");
+      if (seenBtn) {
+        markAttentionIdSeen(seenBtn.dataset.attSeen);
+        if (window.__lastOverviewData) {
+          renderOperatorAttention(window.__lastOverviewData);
+        }
+        return;
+      }
+      const jumpBtn = ev.target.closest("button[data-att-jump-tab]");
+      if (jumpBtn) {
+        activateTab(jumpBtn.dataset.attJumpTab);
+        const sel = jumpBtn.dataset.attJumpSel;
+        if (sel) {
+          setTimeout(() => {
+            const target = document.querySelector(sel);
+            if (target) {
+              target.scrollIntoView({ behavior: "smooth", block: "center" });
+              target.style.outline = "2px solid #f59e0b";
+              setTimeout(() => {
+                target.style.outline = "";
+              }, 2200);
+            }
+          }, 80);
+        }
+      }
     });
   }
   if ($("orion-knowledge-list")) {
