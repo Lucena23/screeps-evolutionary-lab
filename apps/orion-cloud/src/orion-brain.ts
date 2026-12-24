@@ -85,6 +85,281 @@ export async function setScreepsLinkEnabled(
   return enabled;
 }
 
+export async function getFreeCuriosityEnabled(sql: SqlClient): Promise<boolean> {
+  try {
+    const rows = (await sql`
+      SELECT "value" FROM "OrionSetting" WHERE "key" = 'FREE_CURIOSITY_ENABLED' LIMIT 1
+    `) as Array<{ value: string }>;
+    if (rows.length === 0) return true;
+    return rows[0].value !== "false";
+  } catch {
+    return true;
+  }
+}
+
+export async function setFreeCuriosityEnabled(
+  sql: SqlClient,
+  enabled: boolean,
+): Promise<boolean> {
+  await sql`
+    CREATE TABLE IF NOT EXISTS "OrionSetting" (
+      "key" TEXT PRIMARY KEY,
+      "value" TEXT NOT NULL,
+      "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
+  const val = enabled ? "true" : "false";
+  await sql`
+    INSERT INTO "OrionSetting" ("key", "value", "updatedAt")
+    VALUES ('FREE_CURIOSITY_ENABLED', ${val}, NOW())
+    ON CONFLICT ("key") DO UPDATE SET "value" = EXCLUDED."value", "updatedAt" = NOW()
+  `;
+  return enabled;
+}
+
+export async function getDailyDeepSeekSpentUsd(sql: SqlClient): Promise<number> {
+  const rows = (await sql`
+    SELECT COALESCE(SUM("estimatedCostUsd"), 0)::float AS "spent"
+    FROM "AiAnalysis"
+    WHERE "createdAt" >= (NOW() - INTERVAL '24 hours')
+      AND "provider" <> 'mock'
+      AND "status" = 'COMPLETED'
+  `) as Array<{ spent: number }>;
+  return Number(rows[0]?.spent ?? 0);
+}
+
+function tokenizeKeywords(text: string): Set<string> {
+  const stop = new Set([
+    "como", "para", "quais", "qual", "onde", "quando", "mais", "menos", "com",
+    "sem", "que", "uma", "uns", "das", "dos", "nos", "nas", "pelo", "pela",
+    "este", "esta", "isso", "esse", "essa", "agora", "aqui", "ainda", "devo",
+    "posso", "melhor", "sobre", "entre", "minha", "nosso", "nossa", "sala",
+  ]);
+  const words = text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !stop.has(w));
+  return new Set(words);
+}
+
+function jaccardSimilarity(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let inter = 0;
+  for (const w of a) {
+    if (b.has(w)) inter += 1;
+  }
+  const union = a.size + b.size - inter;
+  return union > 0 ? inter / union : 0;
+}
+
+/**
+ * Curiosidade Autêntica (Auto-Reflexão Livre):
+ * O ORION analisa o Raio-X completo de todas as salas + tudo o que JÁ sabe no Grafo,
+ * respeita estritamente o teto diário ($0.01/dia), verifica sobreposição na memória
+ * interna ($0) e formula 1 pergunta original e inédita dele (defesa, portões, expansão,
+ * economia, combate, arquitetura — sem depender de scripts fixos).
+ */
+export async function runAuthenticCuriosityReflectionCloud(
+  sql: SqlClient,
+  env: OrionCloudEnv,
+  colonyId: string,
+  options?: { force?: boolean },
+): Promise<{
+  status: "CREATED" | "RESOLVED_BY_MEMORY" | "BUDGET_REACHED" | "DISABLED" | "COOLDOWN" | "SKIPPED";
+  question?: string;
+  matchedNodeTitle?: string;
+  dailySpentUsd: number;
+  dailyBudgetUsd: number;
+}> {
+  const dailyBudgetUsd = Number(env.ORION_DAILY_BUDGET_USD || "0.01");
+  const dailySpentUsd = await getDailyDeepSeekSpentUsd(sql);
+
+  const enabled = await getFreeCuriosityEnabled(sql);
+  if (!enabled && !options?.force) {
+    return { status: "DISABLED", dailySpentUsd, dailyBudgetUsd };
+  }
+
+  if (dailySpentUsd >= dailyBudgetUsd) {
+    return { status: "BUDGET_REACHED", dailySpentUsd, dailyBudgetUsd };
+  }
+
+  const apiKey = env.DEEPSEEK_API_KEY?.trim();
+  if (!apiKey || apiKey === "CHANGE_ME") {
+    return { status: "SKIPPED", dailySpentUsd, dailyBudgetUsd };
+  }
+
+  // Em modo automático (Cron), evita spam: máximo 1 reflexão livre a cada 4h e no máximo 2 perguntas PENDING
+  if (!options?.force) {
+    const [pendingRows, recentRefl] = (await Promise.all([
+      sql`SELECT COUNT(*)::int AS "c" FROM "OrionQuestion" WHERE "colonyId" = ${colonyId} AND "status" = 'PENDING'`,
+      sql`SELECT "createdAt" FROM "OrionQuestion" WHERE "colonyId" = ${colonyId} AND "category" = 'AUTHENTIC_CURIOSITY' ORDER BY "createdAt" DESC LIMIT 1`,
+    ])) as [Array<{ c: number }>, Array<{ createdAt: string }>];
+
+    if (Number(pendingRows[0]?.c ?? 0) >= 2) {
+      return { status: "COOLDOWN", dailySpentUsd, dailyBudgetUsd };
+    }
+    if (recentRefl.length > 0) {
+      const elapsedMs = Date.now() - new Date(recentRefl[0].createdAt).getTime();
+      if (elapsedMs < 4 * 60 * 60 * 1000) {
+        return { status: "COOLDOWN", dailySpentUsd, dailyBudgetUsd };
+      }
+    }
+  }
+
+  // Monta Raio-X completo das salas + Grafo de Conhecimento + Eventos recentes
+  const [colonies, snaps, knowledgeNodes, recentEvents, previousQuestions] = (await Promise.all([
+    sql`SELECT "id", "room", "shard" FROM "Colony" WHERE "environment" = 'MMO' ORDER BY "updatedAt" DESC`,
+    sql`SELECT "tick", "rcl", "energyAvailable", "energyCapacity", "creepCount", "cpuUsed", "infrastructure" FROM "ColonySnapshot" WHERE "colonyId" = ${colonyId} ORDER BY "tick" DESC LIMIT 3`,
+    sql`SELECT "id", "topicKey", "domain", "title", "summary" FROM "OrionKnowledgeNode" ORDER BY "updatedAt" DESC LIMIT 30`,
+    sql`SELECT "kind", "tick" FROM "TelemetryEvent" WHERE "colonyId" = ${colonyId} ORDER BY "tick" DESC LIMIT 15`,
+    sql`SELECT "topicKey", "question" FROM "OrionQuestion" WHERE "colonyId" = ${colonyId} ORDER BY "createdAt" DESC LIMIT 20`,
+  ])) as [
+    Array<Record<string, unknown>>,
+    Array<Record<string, unknown>>,
+    Array<{ id: string; topicKey: string; domain: string; title: string; summary: string }>,
+    Array<{ kind: string; tick: number }>,
+    Array<{ topicKey: string; question: string }>,
+  ];
+
+  const latest = snaps[0] ?? {};
+  const xray = {
+    roomsOwned: colonies.map((c) => c.room),
+    currentRoom: latest,
+    recentEventKinds: Array.from(new Set(recentEvents.map((e) => e.kind))),
+    alreadyKnownTopics: knowledgeNodes.map((n) => `${n.topicKey}: ${n.title}`),
+    alreadyAskedQuestions: previousQuestions.map((q) => q.question).slice(0, 10),
+  };
+
+  const baseUrl = (env.DEEPSEEK_BASE_URL || "https://api.deepseek.com").replace(/\/+$/, "");
+  const model = env.DEEPSEEK_MODEL || "deepseek-chat";
+
+  const resp = await fetch(`${baseUrl}/chat/completions`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.65,
+      max_tokens: 280,
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content: [
+            "Você é a mente curiosa do AKSURIM ORION — uma IA evolutiva aprendendo no laboratório Screeps: World.",
+            "NÃO foque apenas em energia! Observe TUDO o que existe e o que ainda NÃO existe nas suas salas: defesa (Ramparts/portões, Towers, SafeMode), expansão multi-sala (GCL 2+), logística (Links, Storage, Terminal, estradas), combate contra invasores/players, mineração de minerais ou eficiência de CPU.",
+            "Consulte alreadyKnownTopics e alreadyAskedQuestions para NÃO repetir nada que você já sabe ou já perguntou.",
+            'Responda em PT-BR em JSON estrito: {"topicKey":"slug_curto_unico", "question":"sua pergunta autêntica e estratégica", "curiosityReason":"por que você percebeu essa lacuna no seu conhecimento"}',
+          ].join("\n"),
+        },
+        {
+          role: "user",
+          content: `Raio-X atual do meu ambiente:\n${JSON.stringify(xray)}`,
+        },
+      ],
+    }),
+  });
+
+  if (!resp.ok) {
+    throw new Error(`DeepSeek reflexão HTTP ${resp.status}`);
+  }
+  const data = (await resp.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  };
+  const inTok = data.usage?.prompt_tokens ?? 0;
+  const outTok = data.usage?.completion_tokens ?? 0;
+  const reflectionCost = estimateCostUsd(inTok, outTok);
+  const now = new Date().toISOString();
+
+  let parsed: { topicKey?: string; question?: string; curiosityReason?: string } = {};
+  try {
+    parsed = JSON.parse(data.choices?.[0]?.message?.content ?? "{}");
+  } catch {
+    return { status: "SKIPPED", dailySpentUsd: dailySpentUsd + reflectionCost, dailyBudgetUsd };
+  }
+
+  // Contabiliza o micro-custo real da reflexão no FinOps (AiAnalysis)
+  await sql`
+    INSERT INTO "AiAnalysis" (
+      "id", "colonyId", "provider", "model", "promptSummary", "status", "diagnosis",
+      "proposals", "inputTokens", "outputTokens", "estimatedCostUsd", "createdAt"
+    )
+    VALUES (
+      ${genId("ai")}, ${colonyId}, 'deepseek', ${model},
+      'Auto-Reflexão Livre (Curiosidade Autêntica ORION)', 'COMPLETED',
+      ${`[Curiosidade Autêntica] ${parsed.question ?? "Reflexão sem nova lacuna"}`},
+      '[]'::jsonb, ${inTok}, ${outTok}, ${reflectionCost}, ${now}::timestamptz
+    )
+  `;
+
+  const questionText = (parsed.question || "").trim();
+  if (!questionText) {
+    return { status: "SKIPPED", dailySpentUsd: dailySpentUsd + reflectionCost, dailyBudgetUsd };
+  }
+
+  // Pesquisa na memória interna (similaridade léxica contra o Grafo) ANTES de abrir nova dúvida!
+  const qTokens = tokenizeKeywords(questionText);
+  for (const node of knowledgeNodes) {
+    const nodeTokens = tokenizeKeywords(`${node.title} ${node.summary}`);
+    if (jaccardSimilarity(qTokens, nodeTokens) >= 0.5) {
+      await sql`
+        UPDATE "OrionKnowledgeNode"
+        SET "timesReferenced" = "timesReferenced" + 1, "updatedAt" = ${now}::timestamptz
+        WHERE "id" = ${node.id}
+      `;
+      return {
+        status: "RESOLVED_BY_MEMORY",
+        question: questionText,
+        matchedNodeTitle: node.title,
+        dailySpentUsd: dailySpentUsd + reflectionCost,
+        dailyBudgetUsd,
+      };
+    }
+  }
+
+  const slug =
+    (parsed.topicKey || `authentic_${Date.now()}`)
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, "_")
+      .slice(0, 48) + `_${Date.now().toString().slice(-4)}`;
+  const estCost = estimateCostUsd(1500, 520);
+  const qId = genId("oq");
+
+  await sql`
+    INSERT INTO "OrionQuestion" (
+      "id", "colonyId", "topicKey", "category", "question", "surpriseReason",
+      "estimatedInputTokens", "estimatedOutputTokens", "estimatedCostUsd",
+      "status", "createdAt", "updatedAt"
+    )
+    VALUES (
+      ${qId}, ${colonyId}, ${slug}, 'AUTHENTIC_CURIOSITY', ${questionText},
+      ${parsed.curiosityReason || "Reflexão autônoma do ORION sobre lacuna de conhecimento."},
+      1500, 520, ${estCost}, 'PENDING', ${now}::timestamptz, ${now}::timestamptz
+    )
+  `;
+
+  await sendOrionQuestionTelegramCloud(sql, env, {
+    id: qId,
+    category: "CURIOSIDADE AUTÊNTICA",
+    question: questionText,
+    surpriseReason: parsed.curiosityReason || "Pergunta original formulada pelo ORION.",
+    estimatedCostUsd: estCost,
+  }).catch(() => false);
+
+  return {
+    status: "CREATED",
+    question: questionText,
+    dailySpentUsd: dailySpentUsd + reflectionCost,
+    dailyBudgetUsd,
+  };
+}
+
 export async function sendTelegramAlertCloud(
   env: OrionCloudEnv,
   title: string,
@@ -647,7 +922,7 @@ export async function buildOverviewCloud(
   env: OrionCloudEnv,
   requestedColonyId?: string,
 ) {
-  const [colonies, screepsLinkEnabled] = await Promise.all([
+  const [colonies, screepsLinkEnabled, freeCuriosityEnabled, dailySpentUsd] = await Promise.all([
     sql`
       SELECT "id", "name", "environment", "shard", "room", "createdAt", "updatedAt"
       FROM "Colony"
@@ -655,7 +930,10 @@ export async function buildOverviewCloud(
       ORDER BY "updatedAt" DESC
     ` as Promise<Array<Record<string, unknown>>>,
     getScreepsLinkEnabled(sql),
+    getFreeCuriosityEnabled(sql),
+    getDailyDeepSeekSpentUsd(sql),
   ]);
+  const dailyBudgetUsd = Number(env.ORION_DAILY_BUDGET_USD || "0.01");
 
   const activeColony =
     (requestedColonyId ? colonies.find((c) => c.id === requestedColonyId) : undefined) ??
@@ -707,10 +985,21 @@ export async function buildOverviewCloud(
     colonyId
       ? sql`SELECT * FROM "PolicyProposal" WHERE "colonyId" = ${colonyId} ORDER BY "createdAt" DESC LIMIT 40`
       : Promise.resolve([]),
-    colonyId
-      ? sql`SELECT * FROM "OrionQuestion" WHERE "colonyId" = ${colonyId} ORDER BY "createdAt" DESC LIMIT 30`
-      : Promise.resolve([]),
-    sql`SELECT * FROM "OrionKnowledgeNode" ORDER BY "updatedAt" DESC LIMIT 40`,
+    sql`
+      SELECT q.*, c."room" AS "roomName"
+      FROM "OrionQuestion" q
+      JOIN "Colony" c ON c."id" = q."colonyId"
+      ORDER BY q."createdAt" DESC
+      LIMIT 40
+    `,
+    sql`
+      SELECT n.*, q."colonyId" AS "sourceColonyId", c."room" AS "roomName"
+      FROM "OrionKnowledgeNode" n
+      LEFT JOIN "OrionQuestion" q ON q."id" = n."sourceQuestionId"
+      LEFT JOIN "Colony" c ON c."id" = q."colonyId"
+      ORDER BY n."updatedAt" DESC
+      LIMIT 40
+    `,
     sql`SELECT * FROM "OrionJournalEntry" ORDER BY "createdAt" DESC LIMIT 20`,
     sql`
       SELECT
@@ -1001,6 +1290,7 @@ export async function buildOverviewCloud(
     environment: "MMO",
     configuredMode: "MMO",
     screepsLinkEnabled,
+    freeCuriosityEnabled,
     mmoWriteActive:
       screepsLinkEnabled &&
       env.SCREEPS_MMO_WRITE_ENABLED?.trim().toLowerCase() === "true" &&
@@ -1051,6 +1341,9 @@ export async function buildOverviewCloud(
         usdBrlRate,
         monthlyBudgetUsd,
         remainingBudgetUsd: Math.max(0, monthlyBudgetUsd - totalCostUsd),
+        dailyBudgetUsd,
+        dailySpentUsd,
+        dailyRemainingUsd: Math.max(0, dailyBudgetUsd - dailySpentUsd),
         budgetUsedPercent,
         totalPromptTokens: Number(finRow.inTok ?? 0),
         totalCompletionTokens: Number(finRow.outTok ?? 0),

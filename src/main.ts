@@ -50,6 +50,13 @@ export function loop(): void {
   for (const rName in Game.rooms) {
     if (Game.rooms[rName].controller?.my) {
       ownedRoomNames.push(rName);
+      // Limpa metadados antigos de sala remota assim que a sala vira colônia própria
+      if (state.roomReservations && state.roomReservations[rName]) {
+        delete state.roomReservations[rName];
+      }
+      if (state.remoteRooms && state.remoteRooms[rName]) {
+        delete state.remoteRooms[rName];
+      }
     }
   }
   ownedRoomNames.sort();

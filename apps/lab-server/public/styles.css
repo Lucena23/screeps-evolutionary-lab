@@ -1318,3 +1318,131 @@ body {
   color: #e2e8f0;
   white-space: pre;
 }
+
+
+/* Card de Atenção do Operador + Badge Lateral + Sanfona de Auditoria */
+.nav-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.nav-badge {
+  background: #f59e0b;
+  color: #0b101b;
+  font-size: 11px;
+  font-weight: 800;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  display: inline-grid;
+  place-items: center;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.55);
+}
+
+.nav-badge.hidden {
+  display: none;
+}
+
+.attention-card {
+  flex-shrink: 0;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(56, 189, 248, 0.08));
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-radius: 12px;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 6px 22px rgba(245, 158, 11, 0.12);
+}
+
+.attention-card.hidden {
+  display: none;
+}
+
+.attention-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.attention-title {
+  font-weight: 800;
+  font-size: 13px;
+  color: #fde68a;
+  letter-spacing: 0.3px;
+}
+
+.attention-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 155px;
+  overflow-y: auto;
+}
+
+.attention-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: rgba(11, 16, 27, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+}
+
+.attention-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 200px;
+}
+
+.attention-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.room-tag {
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #e0f2fe;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+.audit-details {
+  margin-top: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.18);
+  border-radius: 12px;
+  background: rgba(15, 22, 36, 0.7);
+  padding: 10px 14px;
+}
+
+.audit-summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 13.5px;
+  color: #bae6fd;
+  user-select: none;
+  padding: 4px 0;
+}
+
+.audit-details-body {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}

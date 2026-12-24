@@ -12,11 +12,14 @@ import {
   decideProposalCloud,
   decideQuestionCloud,
   evaluateKnowledgeRoiCloud,
+  getFreeCuriosityEnabled,
   getScreepsLinkEnabled,
   handleTelegramWebhookCloud,
   markQuestionAppliedCloud,
+  runAuthenticCuriosityReflectionCloud,
   scanCuriosityCloud,
   sendTelegramAlertCloud,
+  setFreeCuriosityEnabled,
   setScreepsLinkEnabled,
 } from "./orion-brain.js";
 import { syncScreepsToNeon } from "./screeps-sync.js";
@@ -165,6 +168,28 @@ export default {
         });
       }
 
+      if (method === "POST" && pathname === "/api/orion/curiosity/toggle") {
+        const body = await readJson(request);
+        const current = await getFreeCuriosityEnabled(sql);
+        const next = typeof body.enabled === "boolean" ? body.enabled : !current;
+        await setFreeCuriosityEnabled(sql, next);
+        const overview = await buildOverviewCloud(sql, env);
+        return jsonResponse({ ok: true, freeCuriosityEnabled: next, overview });
+      }
+
+      if (method === "POST" && pathname === "/api/orion/curiosity/reflect") {
+        const pre = await buildOverviewCloud(sql, env);
+        const colonyId = pre.activeColony ? String(pre.activeColony.id) : null;
+        if (!colonyId) {
+          return jsonResponse({ ok: false, error: "Nenhuma colônia sincronizada." }, 400);
+        }
+        const reflection = await runAuthenticCuriosityReflectionCloud(sql, env, colonyId, {
+          force: true,
+        });
+        const overview = await buildOverviewCloud(sql, env, colonyId);
+        return jsonResponse({ ok: true, reflection, overview });
+      }
+
       if (method === "POST" && pathname === "/api/orion/curiosity/scan") {
         const pre = await buildOverviewCloud(sql, env);
         const colonyId = pre.activeColony ? String(pre.activeColony.id) : null;
@@ -282,6 +307,7 @@ export default {
           ).catch(() => false);
         }
         await scanCuriosityCloud(sql, env, summary.colonyId).catch(() => null);
+        await runAuthenticCuriosityReflectionCloud(sql, env, summary.colonyId).catch(() => null);
         await evaluateKnowledgeRoiCloud(sql, summary.colonyId).catch(() => null);
       })(),
     );
