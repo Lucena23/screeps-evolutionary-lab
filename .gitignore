@@ -117,3 +117,7 @@ id_ecdsa
 /src/generated/prisma/
 /generated/prisma/
 /apps/lab-server/src/generated/prisma/
+
+# Cloudflare Wrangler local cache and secrets
+**/.wrangler/
+.dev.vars

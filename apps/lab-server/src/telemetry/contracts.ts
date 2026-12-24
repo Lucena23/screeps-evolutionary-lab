@@ -24,6 +24,7 @@ export interface RawSnapshotPayload {
     containers: number;
     towers: number;
     links?: number;
+    linkEnergyTotal?: number;
     hasStorage: boolean;
     storageEnergy?: number;
     staticMiningActive: boolean;

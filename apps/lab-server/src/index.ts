@@ -9,11 +9,43 @@ async function main(): Promise<void> {
 
   const server = createLabHttpServer(prisma);
   const { host, port } = getServerAddress();
+  const candidatePorts = Array.from(new Set([port, 4810, 4820, 8787]));
 
-  server.listen(port, host, () => {
-    console.log(
-      `[SCREEPS_WORLD] Centro de Comando ativo em http://${host}:${port} (PostgreSQL conectado)`,
-    );
+  await new Promise<void>((resolve, reject) => {
+    let idx = 0;
+
+    const tryListen = () => {
+      const currentPort = candidatePorts[idx];
+      const onError = (err: NodeJS.ErrnoException) => {
+        server.off("listening", onListening);
+        if (
+          (err.code === "EACCES" || err.code === "EADDRINUSE") &&
+          idx + 1 < candidatePorts.length
+        ) {
+          console.warn(
+            `[AKSURIM ORION] Porta ${currentPort} indisponível (${err.code}). Tentando porta ${candidatePorts[idx + 1]}...`,
+          );
+          idx += 1;
+          tryListen();
+          return;
+        }
+        reject(err);
+      };
+
+      const onListening = () => {
+        server.off("error", onError);
+        console.log(
+          `[AKSURIM ORION] Centro de Comando ativo em http://${host}:${currentPort} (PostgreSQL conectado)`,
+        );
+        resolve();
+      };
+
+      server.once("error", onError);
+      server.once("listening", onListening);
+      server.listen(currentPort, host);
+    };
+
+    tryListen();
   });
 
   const shutdown = async (): Promise<void> => {

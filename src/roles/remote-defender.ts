@@ -43,13 +43,48 @@ export function runRemoteDefenderRole(
 
   const hostiles = creep.room.find(FIND_HOSTILE_CREEPS);
   const priorityHostile = selectPriorityHostile(creep.room, hostiles);
+  const hasRanged = creep.getActiveBodyparts(RANGED_ATTACK) > 0;
+  const hasHeal = creep.getActiveBodyparts(HEAL) > 0;
 
   if (priorityHostile) {
     remoteMeta.hostileActive = true;
     remoteMeta.lastHostileTick = Game.time;
+
+    // RANGED_ATTACK + HEAL executam simultaneamente no mesmo tick
+    if (hasRanged) {
+      if (hasHeal && creep.hits < creep.hitsMax) {
+        creep.heal(creep);
+      }
+      const range = creep.pos.getRangeTo(priorityHostile.pos);
+      if (range === 1) {
+        creep.rangedMassAttack();
+      } else if (range <= 3) {
+        creep.rangedAttack(priorityHostile);
+      }
+
+      const enemyIsMelee = priorityHostile.getActiveBodyparts(ATTACK) > 0;
+      if (enemyIsMelee && range <= 2) {
+        // Kiting contra inimigo melee: afasta mantendo alcance 3
+        const fleeX = Math.max(
+          2,
+          Math.min(47, creep.pos.x + (creep.pos.x - priorityHostile.pos.x)),
+        );
+        const fleeY = Math.max(
+          2,
+          Math.min(47, creep.pos.y + (creep.pos.y - priorityHostile.pos.y)),
+        );
+        creep.moveTo(fleeX, fleeY, { reusePath: 1 });
+      } else if (range > 2) {
+        // Fecha distância até alcance 2 para impedir que Ranged Invader fuja
+        creep.moveTo(priorityHostile, { reusePath: 2 });
+      }
+      return;
+    }
+
+    // Fallback melee para creeps antigos ainda vivos
     const attackRes = creep.attack(priorityHostile);
     if (attackRes === ERR_NOT_IN_RANGE) {
-      if (creep.hits < creep.hitsMax && creep.getActiveBodyparts(HEAL) > 0) {
+      if (hasHeal && creep.hits < creep.hitsMax) {
         creep.heal(creep);
       }
       creep.moveTo(priorityHostile, { reusePath: 2 });
@@ -62,9 +97,24 @@ export function runRemoteDefenderRole(
   if (hostileCore) {
     remoteMeta.hostileActive = true;
     remoteMeta.lastHostileTick = Game.time;
+    if (hasRanged) {
+      if (hasHeal && creep.hits < creep.hitsMax) {
+        creep.heal(creep);
+      }
+      const range = creep.pos.getRangeTo(hostileCore.pos);
+      if (range === 1) {
+        creep.rangedMassAttack();
+      } else if (range <= 3) {
+        creep.rangedAttack(hostileCore);
+      }
+      if (range > 1) {
+        creep.moveTo(hostileCore, { reusePath: 3 });
+      }
+      return;
+    }
     const attackRes = creep.attack(hostileCore);
     if (attackRes === ERR_NOT_IN_RANGE) {
-      if (creep.hits < creep.hitsMax && creep.getActiveBodyparts(HEAL) > 0) {
+      if (hasHeal && creep.hits < creep.hitsMax) {
         creep.heal(creep);
       }
       creep.moveTo(hostileCore, { reusePath: 3 });

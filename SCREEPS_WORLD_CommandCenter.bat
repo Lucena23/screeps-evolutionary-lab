@@ -31,11 +31,11 @@ call npm run build
 if errorlevel 1 goto ERR_BUILD
 
 :START_SERVER
-echo [3/3] Iniciando servidor em http://127.0.0.1:4310 ...
+echo [3/3] Iniciando servidor em http://127.0.0.1:4810 ...
 echo Mantenha esta janela aberta enquanto usar o sistema. Pressione Ctrl+C para encerrar.
 echo.
 
-start "" /min cmd /c "timeout /t 3 /nobreak >nul && start http://127.0.0.1:4310"
+start "" /min cmd /c "timeout /t 3 /nobreak >nul && start http://127.0.0.1:4810"
 
 cd /d "%SERVER_DIR%"
 node dist\index.js

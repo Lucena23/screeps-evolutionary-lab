@@ -72,6 +72,7 @@ export interface ColonyInfrastructureSummary {
   readonly containers: number;
   readonly towers: number;
   readonly links: number;
+  readonly linkEnergyTotal: number;
   readonly hasStorage: boolean;
   readonly storageEnergy: number;
   readonly staticMiningActive: boolean;

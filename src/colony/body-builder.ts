@@ -84,14 +84,31 @@ export function buildHaulerBody(energyBudget: number): BodyPartConstant[] {
 }
 
 /**
- * Defender de combate corpo-a-corpo (TOUGH na frente para absorver dano, depois ATTACK e MOVE).
+ * Defender local: Paladino Ranged + Heal (dispara e cura no mesmo tick, imune a kiting em pântano),
+ * com fallback escalonado para orçamentos menores.
  */
 export function buildDefenderBody(energyBudget: number): BodyPartConstant[] {
-  if (energyBudget >= 540) {
-    return [TOUGH, TOUGH, ATTACK, ATTACK, ATTACK, MOVE, MOVE, MOVE, MOVE, MOVE];
+  if (energyBudget >= 1400) {
+    return [
+      RANGED_ATTACK,
+      RANGED_ATTACK,
+      RANGED_ATTACK,
+      RANGED_ATTACK,
+      MOVE,
+      MOVE,
+      MOVE,
+      MOVE,
+      MOVE,
+      MOVE,
+      HEAL,
+      HEAL,
+    ];
   }
-  if (energyBudget >= 390) {
-    return [TOUGH, ATTACK, ATTACK, MOVE, MOVE, MOVE];
+  if (energyBudget >= 700) {
+    return [RANGED_ATTACK, RANGED_ATTACK, MOVE, MOVE, MOVE, HEAL];
+  }
+  if (energyBudget >= 400) {
+    return [RANGED_ATTACK, RANGED_ATTACK, MOVE, MOVE];
   }
   if (energyBudget >= 260) {
     return [ATTACK, ATTACK, MOVE, MOVE];
@@ -134,21 +151,18 @@ export function buildRemoteHaulerBody(energyBudget: number): BodyPartConstant[] 
 }
 
 /**
- * Remote Defender: 2 TOUGH + 4 ATTACK + 7 MOVE + 1 HEAL (940 energia) — move 1:1,
- * abate NPC Invaders rapidamente e se cura sozinho entre ataques.
+ * Remote Defender (Paladino Ranged + Heal): 4 RANGED_ATTACK + 6 MOVE + 2 HEAL (1.400 energia).
+ * Move 1:1 sem atolar em pântanos, dispara a 3 tiles e cura simultaneamente no mesmo tick.
  */
 export function buildRemoteDefenderBody(
   energyBudget: number,
 ): BodyPartConstant[] {
-  if (energyBudget >= 940) {
+  if (energyBudget >= 1400) {
     return [
-      TOUGH,
-      TOUGH,
-      ATTACK,
-      ATTACK,
-      ATTACK,
-      ATTACK,
-      MOVE,
+      RANGED_ATTACK,
+      RANGED_ATTACK,
+      RANGED_ATTACK,
+      RANGED_ATTACK,
       MOVE,
       MOVE,
       MOVE,
@@ -156,12 +170,16 @@ export function buildRemoteDefenderBody(
       MOVE,
       MOVE,
       HEAL,
+      HEAL,
     ];
   }
-  if (energyBudget >= 620) {
-    return [TOUGH, ATTACK, ATTACK, MOVE, MOVE, MOVE, MOVE, HEAL];
+  if (energyBudget >= 700) {
+    return [RANGED_ATTACK, RANGED_ATTACK, MOVE, MOVE, MOVE, HEAL];
   }
-  return [TOUGH, ATTACK, ATTACK, MOVE, MOVE, MOVE]; // 320 fallback
+  if (energyBudget >= 500) {
+    return [RANGED_ATTACK, MOVE, MOVE, HEAL];
+  }
+  return [RANGED_ATTACK, MOVE, MOVE]; // 250 fallback
 }
 
 export function getEmergencyBodyCost(): number {
