@@ -8,7 +8,9 @@ export type CreepRole =
   | "reserver"
   | "remoteMiner"
   | "remoteHauler"
-  | "remoteDefender";
+  | "remoteDefender"
+  | "claimer"
+  | "pioneer";
 
 export type WorkerBodyProfile = "BALANCED" | "WORK_HEAVY" | "CARRY_HEAVY";
 
@@ -51,7 +53,8 @@ export type TelemetryEventKind =
   | "CREEP_RECYCLED"
   | "POLICY_PROMOTED"
   | "POLICY_ROLLED_BACK"
-  | "ROOM_RESERVED";
+  | "ROOM_RESERVED"
+  | "ROOM_CLAIMED";
 
 export interface TelemetryEventRecord {
   readonly seq: number;
@@ -166,8 +169,10 @@ export interface AksurimMemoryState {
   lastBucketAlertTick: number;
   lastSnapshotTick: number;
   activeAction: StrategicActionKey;
+  activeActionByRoom?: Record<string, StrategicActionKey>;
   decisionCounter: number;
   pendingDecision: PendingDecisionState | null;
+  pendingDecisionsByRoom?: Record<string, PendingDecisionState | null>;
   estimates: Record<string, StrategyEstimateMemory>;
   policyOverride?: PolicyOverrideState | null;
   lastAppliedCommandId?: string;

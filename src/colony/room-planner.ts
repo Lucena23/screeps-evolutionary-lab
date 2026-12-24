@@ -386,6 +386,17 @@ function planCoreRoads(
       ignoreCreeps: true,
       swampCost: 2,
       range: 1,
+      costCallback: (rName, costMatrix) => {
+        if (rName !== room.name) return;
+        // Evita traçar estradas passando por cima dos portões (Flags RAMPART*)
+        for (const fName in Game.flags) {
+          if (fName.indexOf("RAMPART") !== 0) continue;
+          const flag = Game.flags[fName];
+          if (flag.pos.roomName === room.name) {
+            costMatrix.set(flag.pos.x, flag.pos.y, 255);
+          }
+        }
+      },
     });
 
     for (const step of path) {
