@@ -51,18 +51,22 @@ export function runCognitiveCycle(
   emergencyMode: boolean,
 ): CognitiveCycleOutput {
   const controllerProgress = room.controller?.progress ?? 0;
-
-  if (state.pendingDecision && emergencyMode) {
-    state.pendingDecision.hadEmergency = true;
+  if (!state.pendingDecisionsByRoom) {
+    state.pendingDecisionsByRoom = {};
+  }
+  if (!state.activeActionByRoom) {
+    state.activeActionByRoom = {};
   }
 
-  // 1. Avaliar experiência pendente ao completar o horizonte de 100 ticks
-  if (
-    state.pendingDecision &&
-    state.pendingDecision.room === room.name &&
-    Game.time >= state.pendingDecision.evaluateAtTick
-  ) {
-    const pending = state.pendingDecision;
+  let roomPending = state.pendingDecisionsByRoom[room.name] ?? null;
+
+  if (roomPending && emergencyMode) {
+    roomPending.hadEmergency = true;
+  }
+
+  // 1. Avaliar experiência pendente desta sala ao completar o horizonte de 100 ticks
+  if (roomPending && Game.time >= roomPending.evaluateAtTick) {
+    const pending = roomPending;
     const deltaProgress = Math.max(
       0,
       controllerProgress - pending.baselineControllerProgress,
@@ -114,11 +118,13 @@ export function runCognitiveCycle(
       status: "EVALUATED",
     });
 
-    state.pendingDecision = null;
+    state.pendingDecisionsByRoom[room.name] = null;
+    roomPending = null;
   }
 
   // 2. Em modo emergência, suspende exploração e força recuperação estável
   if (emergencyMode) {
+    state.activeActionByRoom[room.name] = "STABILIZE_ECONOMY";
     state.activeAction = "STABILIZE_ECONOMY";
     return {
       effectivePolicy: applyStrategicAction(basePolicy, "STABILIZE_ECONOMY"),
@@ -126,8 +132,8 @@ export function runCognitiveCycle(
     };
   }
 
-  // 3. Se não houver decisão pendente, seleciona nova estratégia via B1 + L1
-  if (!state.pendingDecision) {
+  // 3. Se não houver decisão pendente nesta sala, seleciona nova estratégia via B1 + L1
+  if (!roomPending) {
     const context = classifyColonyContext(
       room,
       creepCounts,
@@ -143,8 +149,9 @@ export function runCognitiveCycle(
     );
 
     const externalDecisionId = `${room.name}_${state.streamEpoch}_${state.decisionCounter}`;
+    state.activeActionByRoom[room.name] = selection.chosenAction;
     state.activeAction = selection.chosenAction;
-    state.pendingDecision = {
+    state.pendingDecisionsByRoom[room.name] = {
       externalDecisionId,
       tick: Game.time,
       evaluateAtTick: Game.time + DECISION_HORIZON_TICKS,
@@ -171,8 +178,9 @@ export function runCognitiveCycle(
     });
   }
 
+  const roomAction = state.activeActionByRoom[room.name] ?? state.activeAction;
   return {
-    effectivePolicy: applyStrategicAction(basePolicy, state.activeAction),
-    activeAction: state.activeAction,
+    effectivePolicy: applyStrategicAction(basePolicy, roomAction),
+    activeAction: roomAction,
   };
 }

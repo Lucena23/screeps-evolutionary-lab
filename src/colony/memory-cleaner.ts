@@ -31,6 +31,16 @@ export function ensureAksurimMemory(): AksurimMemoryState {
   if (!Memory.aksurim.estimates) {
     Memory.aksurim.estimates = {};
   }
+  if (!Memory.aksurim.pendingDecisionsByRoom) {
+    Memory.aksurim.pendingDecisionsByRoom = {};
+    if (Memory.aksurim.pendingDecision) {
+      Memory.aksurim.pendingDecisionsByRoom[Memory.aksurim.pendingDecision.room] =
+        Memory.aksurim.pendingDecision;
+    }
+  }
+  if (!Memory.aksurim.activeActionByRoom) {
+    Memory.aksurim.activeActionByRoom = {};
+  }
   if (typeof Memory.aksurim.lastHostileSeenTick !== "number") {
     Memory.aksurim.lastHostileSeenTick = -1000;
   }

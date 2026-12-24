@@ -17,10 +17,12 @@ import {
   recordTelemetryEvent,
 } from "./colony/telemetry-writer.js";
 import { findCriticalRepairTarget, runBuilderRole } from "./roles/builder.js";
+import { runClaimerRole } from "./roles/claimer.js";
 import { runDefenderRole } from "./roles/defender.js";
 import { runHarvesterRole } from "./roles/harvester.js";
 import { runHaulerRole } from "./roles/hauler.js";
 import { runMinerRole } from "./roles/miner.js";
+import { runPioneerRole } from "./roles/pioneer.js";
 import { runRemoteDefenderRole } from "./roles/remote-defender.js";
 import { runRemoteHaulerRole } from "./roles/remote-hauler.js";
 import { runRemoteMinerRole } from "./roles/remote-miner.js";
@@ -44,7 +46,15 @@ export function loop(): void {
     });
   }
 
-  for (const roomName in Game.rooms) {
+  const ownedRoomNames: string[] = [];
+  for (const rName in Game.rooms) {
+    if (Game.rooms[rName].controller?.my) {
+      ownedRoomNames.push(rName);
+    }
+  }
+  ownedRoomNames.sort();
+
+  for (const roomName of ownedRoomNames) {
     const room = Game.rooms[roomName];
     const controller = room.controller;
     if (!controller || !controller.my) {
@@ -129,7 +139,9 @@ export function loop(): void {
         creep.memory.role === "reserver" ||
         creep.memory.role === "remoteMiner" ||
         creep.memory.role === "remoteHauler" ||
-        creep.memory.role === "remoteDefender"
+        creep.memory.role === "remoteDefender" ||
+        creep.memory.role === "claimer" ||
+        creep.memory.role === "pioneer"
       ) {
         continue;
       }
@@ -164,8 +176,15 @@ export function loop(): void {
       }
     }
 
+    const roomIdx = ownedRoomNames.indexOf(room.name);
+    const activeSnapshotSlot =
+      ownedRoomNames.length > 0
+        ? Math.floor(Game.time / Math.max(1, policy.snapshotIntervalTicks)) %
+          ownedRoomNames.length
+        : 0;
     const shouldWriteSnapshot =
       !lowBucketMode &&
+      roomIdx === activeSnapshotSlot &&
       Game.time - state.lastSnapshotTick >= policy.snapshotIntervalTicks;
 
     if (shouldWriteSnapshot) {
@@ -287,10 +306,14 @@ export function loop(): void {
     }
   }
 
-  // Creeps inter-salas (Reserver, Remote Miner, Remote Hauler e Remote Defender operando em W4S57)
+  // Creeps inter-salas (Claimer, Pioneer, Reserver, Remote Miner, Remote Hauler e Remote Defender)
   for (const creepName in Game.creeps) {
     const creep = Game.creeps[creepName];
-    if (creep.memory.role === "reserver") {
+    if (creep.memory.role === "claimer") {
+      runClaimerRole(creep, basePolicy, state);
+    } else if (creep.memory.role === "pioneer") {
+      runPioneerRole(creep, basePolicy);
+    } else if (creep.memory.role === "reserver") {
       runReserverRole(creep, basePolicy, state);
     } else if (creep.memory.role === "remoteMiner") {
       runRemoteMinerRole(creep, basePolicy, state);

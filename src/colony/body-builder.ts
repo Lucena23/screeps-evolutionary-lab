@@ -128,6 +128,29 @@ export function buildReserverBody(energyBudget: number): BodyPartConstant[] {
 }
 
 /**
+ * Claimer de conquista (GCL 2+): 1 CLAIM + 2 MOVE (700 energia) para cruzar pântanos rápido.
+ */
+export function buildClaimerBody(energyBudget: number): BodyPartConstant[] {
+  if (energyBudget >= 700) {
+    return [CLAIM, MOVE, MOVE];
+  }
+  return [CLAIM, MOVE]; // 650
+}
+
+/**
+ * Pioneer (Construtor expedicionário de 2ª colônia): até 6x [WORK, CARRY, MOVE] (1.200 energia).
+ */
+export function buildPioneerBody(energyBudget: number): BodyPartConstant[] {
+  const body: BodyPartConstant[] = [];
+  let remaining = Math.min(energyBudget, 1200);
+  while (remaining >= 200 && body.length + 3 <= 18) {
+    body.push(WORK, CARRY, MOVE);
+    remaining -= 200;
+  }
+  return body.length > 0 ? body : [WORK, CARRY, MOVE];
+}
+
+/**
  * Remote Miner: 5 WORK (satura 100% da source), 1 CARRY (repara/constroi container) e 3 MOVE.
  */
 export function buildRemoteMinerBody(energyBudget: number): BodyPartConstant[] {

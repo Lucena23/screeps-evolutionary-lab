@@ -4,9 +4,11 @@ import type {
   CreepRole,
 } from "../policy/types.js";
 import {
+  buildClaimerBody,
   buildDefenderBody,
   buildHaulerBody,
   buildMinerBody,
+  buildPioneerBody,
   buildRemoteDefenderBody,
   buildRemoteHaulerBody,
   buildRemoteMinerBody,
@@ -35,6 +37,8 @@ export function countRoomCreeps(roomName: string): Record<CreepRole, number> {
     remoteMiner: 0,
     remoteHauler: 0,
     remoteDefender: 0,
+    claimer: 0,
+    pioneer: 0,
   };
 
   for (const name in Game.creeps) {
@@ -101,7 +105,71 @@ function getReserveTargets(homeRoom: string): string[] {
       }
     }
   }
-  return targets;
+  // Salas já reivindicadas (my === true) ou marcadas com CLAIM_<ROOM> saem da fila de reserva remota
+  return targets.filter((t) => {
+    if (Game.flags[`CLAIM_${t}`]) return false;
+    const r = Game.rooms[t];
+    if (r?.controller?.my) return false;
+    return true;
+  });
+}
+
+function findExpansionJob(
+  homeRoom: Room,
+): { role: "claimer" | "pioneer"; targetRoom: string } | null {
+  if (homeRoom.energyCapacityAvailable < 700) {
+    return null;
+  }
+
+  let ownedRoomsCount = 0;
+  for (const rName in Game.rooms) {
+    if (Game.rooms[rName].controller?.my) {
+      ownedRoomsCount += 1;
+    }
+  }
+
+  for (const flagName in Game.flags) {
+    if (flagName.indexOf("CLAIM_") !== 0) continue;
+    const targetRoom = flagName.slice("CLAIM_".length).trim();
+    if (!targetRoom || targetRoom === homeRoom.name) continue;
+
+    const targetRoomObj = Game.rooms[targetRoom];
+    const isAlreadyMine = Boolean(targetRoomObj?.controller?.my);
+
+    if (!isAlreadyMine) {
+      if (ownedRoomsCount >= Game.gcl.level) continue;
+      let hasClaimer = false;
+      for (const name in Game.creeps) {
+        const c = Game.creeps[name];
+        if (c.memory.role === "claimer" && c.memory.targetRoom === targetRoom) {
+          hasClaimer = true;
+          break;
+        }
+      }
+      if (!hasClaimer) {
+        return { role: "claimer", targetRoom };
+      }
+      continue;
+    }
+
+    // Sala já é nossa: mantém 2 pioneers pesados da sala-mãe até Spawn2 pronto E RCL >= 3 (1ª Torre + Ramparts)
+    const hasSpawn = (targetRoomObj?.find(FIND_MY_SPAWNS).length ?? 0) > 0;
+    const targetRcl = targetRoomObj?.controller?.level ?? 1;
+    if (!hasSpawn || targetRcl < 3) {
+      let pioneerCount = 0;
+      for (const name in Game.creeps) {
+        const c = Game.creeps[name];
+        if (c.memory.role === "pioneer" && c.memory.targetRoom === targetRoom) {
+          pioneerCount += 1;
+        }
+      }
+      if (pioneerCount < 2) {
+        return { role: "pioneer", targetRoom };
+      }
+    }
+  }
+
+  return null;
 }
 
 function isRemoteRoomThreatened(
@@ -351,16 +419,22 @@ export function runSpawnManager(
       desiredRole = "remoteDefender";
       assignedTargetRoom = attackedRemote;
     } else {
-      const reserveTarget = findRoomNeedingReserver(room, state);
-      if (reserveTarget) {
-        desiredRole = "reserver";
-        assignedTargetRoom = reserveTarget;
+      const expansionJob = findExpansionJob(room);
+      if (expansionJob) {
+        desiredRole = expansionJob.role;
+        assignedTargetRoom = expansionJob.targetRoom;
       } else {
-        const remoteJob = findRemoteWorkNeeded(room, state);
-        if (remoteJob) {
-          desiredRole = remoteJob.role;
-          assignedTargetRoom = remoteJob.targetRoom;
-          assignedSourceId = remoteJob.sourceId;
+        const reserveTarget = findRoomNeedingReserver(room, state);
+        if (reserveTarget) {
+          desiredRole = "reserver";
+          assignedTargetRoom = reserveTarget;
+        } else {
+          const remoteJob = findRemoteWorkNeeded(room, state);
+          if (remoteJob) {
+            desiredRole = remoteJob.role;
+            assignedTargetRoom = remoteJob.targetRoom;
+            assignedSourceId = remoteJob.sourceId;
+          }
         }
       }
     }
@@ -413,6 +487,12 @@ export function runSpawnManager(
       break;
     case "remoteDefender":
       body = buildRemoteDefenderBody(budget);
+      break;
+    case "claimer":
+      body = buildClaimerBody(budget);
+      break;
+    case "pioneer":
+      body = buildPioneerBody(budget);
       break;
     default:
       body = buildWorkerBody(budget, policy.workerBodyProfile, emergencyMode);
