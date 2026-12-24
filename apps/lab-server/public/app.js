@@ -539,11 +539,20 @@ function renderOverview(data) {
             if (codeDream && codeDream.typescriptCode) {
               const dreamKey = `dream_${idx}`;
               window.__orionCodeDreams[dreamKey] = String(codeDream.typescriptCode);
+              const applyDreamBtn =
+                n.sourceQuestionId && (!n.sourceRoiStatus || n.sourceRoiStatus === "STORED")
+                  ? `<button class="btn-xs btn-standby" data-orion-apply="${escapeHtml(n.sourceQuestionId)}">Marcar Aplicado em Campo</button>`
+                  : n.sourceRoiStatus
+                    ? `<span class="proposal-tag">ROI: ${escapeHtml(n.sourceRoiStatus)}</span>`
+                    : "";
               dreamHtml = `
                 <div class="code-dream-box">
                   <div class="code-dream-header">
                     <span>💡 <strong>SONHO DE ENGENHARIA (TIPO B)</strong> · Alvo: <code>${escapeHtml(codeDream.targetFile || "src/")}</code></span>
-                    <button class="btn-xs btn-approve" data-copy-dream="${dreamKey}">Copiar TypeScript</button>
+                    <div class="attention-actions">
+                      <button class="btn-xs btn-approve" data-copy-dream="${dreamKey}">Copiar TypeScript</button>
+                      ${applyDreamBtn}
+                    </div>
                   </div>
                   <div class="code-dream-rationale">${escapeHtml(codeDream.rationale || "")}</div>
                   <pre class="code-dream-pre"><code>${escapeHtml(codeDream.typescriptCode)}</code></pre>
@@ -1535,6 +1544,11 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   if ($("orion-knowledge-list")) {
     $("orion-knowledge-list").addEventListener("click", (ev) => {
+      const applyBtn = ev.target.closest("button[data-orion-apply]");
+      if (applyBtn) {
+        void markQuestionAppliedUi(applyBtn.dataset.orionApply);
+        return;
+      }
       const copyBtn = ev.target.closest("button[data-copy-dream]");
       if (!copyBtn) return;
       const code = window.__orionCodeDreams?.[copyBtn.dataset.copyDream];

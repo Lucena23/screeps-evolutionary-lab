@@ -136,6 +136,11 @@ export function loop(): void {
       });
     }
 
+    const hasRoomTower =
+      room.find(FIND_MY_STRUCTURES, {
+        filter: (s) => s.structureType === STRUCTURE_TOWER,
+      }).length > 0;
+
     for (const creepName in Game.creeps) {
       const creep = Game.creeps[creepName];
       if (creep.room.name !== room.name) {
@@ -156,6 +161,23 @@ export function loop(): void {
       if (creep.memory.role === "defender") {
         runDefenderRole(creep, priorityHostile, policy, state);
         continue;
+      }
+
+      // Modo Evasivo (Insight validado do ORION Tipo B): sem Torre, creeps civis fogem de hostil armado a <= 6 tiles
+      if (!hasRoomTower && priorityHostile) {
+        const rangeToThreat = creep.pos.getRangeTo(priorityHostile.pos);
+        if (rangeToThreat <= 6) {
+          const fleeX = Math.max(
+            2,
+            Math.min(47, creep.pos.x + (creep.pos.x - priorityHostile.pos.x)),
+          );
+          const fleeY = Math.max(
+            2,
+            Math.min(47, creep.pos.y + (creep.pos.y - priorityHostile.pos.y)),
+          );
+          creep.moveTo(fleeX, fleeY, { reusePath: 1 });
+          continue;
+        }
       }
 
       if (controllerEmergency && creep.store[RESOURCE_ENERGY] > 0) {
@@ -284,6 +306,8 @@ export function loop(): void {
           storageEnergy,
           staticMiningActive: spawnEval.staticMiningActive,
           remoteRooms: remoteRoomsSummary,
+          constructionSites: constructionSites.length,
+          creepCounts: c,
         },
         cpuUsed: Math.round(Game.cpu.getUsed() * 100) / 100,
         cpuLimit: Game.cpu.limit,

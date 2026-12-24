@@ -2,6 +2,20 @@ import type { OrionCloudEnv } from "./env.js";
 import type { SqlClient } from "./screeps-sync.js";
 import { writeScreepsCommandSegment } from "./screeps-sync.js";
 import { isAuthEnabled } from "./auth.js";
+import type { SerializedNeuralPolicy } from "@aksurim/orion-core";
+import {
+  fetchBinancePublicCandles,
+  runOrionPaperTradingEpisode,
+  type Candle,
+} from "@aksurim/orion-paper-trading";
+import {
+  analyzeCausalSignals,
+  computeImcV3,
+  computeSemanticVector64,
+  cosineSimilarity,
+  evaluateRoiVerdict,
+  toPgVectorLiteral,
+} from "./cognitive-math.js";
 
 const DEEPSEEK_INPUT_PER_M = 0.28;
 const DEEPSEEK_OUTPUT_PER_M = 0.42;
@@ -303,23 +317,49 @@ export async function runAuthenticCuriosityReflectionCloud(
     return { status: "SKIPPED", dailySpentUsd: dailySpentUsd + reflectionCost, dailyBudgetUsd };
   }
 
-  // Pesquisa na memória interna (similaridade léxica contra o Grafo) ANTES de abrir nova dúvida!
-  const qTokens = tokenizeKeywords(questionText);
-  for (const node of knowledgeNodes) {
-    const nodeTokens = tokenizeKeywords(`${node.title} ${node.summary}`);
-    if (jaccardSimilarity(qTokens, nodeTokens) >= 0.5) {
+  // Pesquisa Vetorial Real (pgvector no Neon com fallback cosseno em memória) ANTES de abrir nova dúvida!
+  const qVec = computeSemanticVector64(questionText);
+  const qVecLit = toPgVectorLiteral(qVec);
+  try {
+    const vecMatches = (await sql`
+      SELECT "id", "title", (1 - ("embedding" <=> ${qVecLit}::vector))::float AS "sim"
+      FROM "OrionKnowledgeNode"
+      WHERE "embedding" IS NOT NULL
+      ORDER BY "embedding" <=> ${qVecLit}::vector ASC
+      LIMIT 1
+    `) as Array<{ id: string; title: string; sim: number }>;
+    if (vecMatches.length > 0 && Number(vecMatches[0].sim) >= 0.72) {
       await sql`
         UPDATE "OrionKnowledgeNode"
         SET "timesReferenced" = "timesReferenced" + 1, "updatedAt" = ${now}::timestamptz
-        WHERE "id" = ${node.id}
+        WHERE "id" = ${vecMatches[0].id}
       `;
       return {
         status: "RESOLVED_BY_MEMORY",
         question: questionText,
-        matchedNodeTitle: node.title,
+        matchedNodeTitle: vecMatches[0].title,
         dailySpentUsd: dailySpentUsd + reflectionCost,
         dailyBudgetUsd,
       };
+    }
+  } catch {
+    // Fallback em memória caso pgvector ainda não esteja habilitado
+    for (const node of knowledgeNodes) {
+      const nodeVec = computeSemanticVector64(`${node.title} ${node.summary}`);
+      if (cosineSimilarity(qVec, nodeVec) >= 0.72) {
+        await sql`
+          UPDATE "OrionKnowledgeNode"
+          SET "timesReferenced" = "timesReferenced" + 1, "updatedAt" = ${now}::timestamptz
+          WHERE "id" = ${node.id}
+        `;
+        return {
+          status: "RESOLVED_BY_MEMORY",
+          question: questionText,
+          matchedNodeTitle: node.title,
+          dailySpentUsd: dailySpentUsd + reflectionCost,
+          dailyBudgetUsd,
+        };
+      }
     }
   }
 
@@ -446,7 +486,40 @@ export async function scanCuriosityCloud(
   const latest = snaps[0];
   const infra = latest.infrastructure ?? {};
   const links = Number(infra.links ?? 0);
+  const towers = Number(infra.towers ?? 0);
   const linkEnergyTotal = Number(infra.linkEnergyTotal ?? -1);
+
+  // Correlação Causal: checa se a sala está sob ataque nos últimos 250 ticks
+  const recentHostiles = (await sql`
+    SELECT COUNT(*)::int AS "c"
+    FROM "TelemetryEvent"
+    WHERE "colonyId" = ${colonyId}
+      AND "kind" = 'HOSTILE_DETECTED'
+      AND "tick" >= ${latest.tick - 250}
+  `) as Array<{ c: number }>;
+  // Correlação Causal Multi-Variável (F8.4 — World Model):
+  const recentAvgE =
+    snaps.slice(0, Math.min(5, snaps.length)).reduce((s, r) => s + r.energyAvailable / Math.max(1, r.energyCapacity), 0) /
+    Math.max(1, Math.min(5, snaps.length));
+  const prevAvgE =
+    snaps.length >= 10
+      ? snaps.slice(5, 10).reduce((s, r) => s + r.energyAvailable / Math.max(1, r.energyCapacity), 0) / 5
+      : recentAvgE;
+  const energyDeltaPct = Math.round((recentAvgE - prevAvgE) * 100);
+  const prevCreepCount = snaps.length >= 10 ? Number(snaps[9].creepCount ?? latest.creepCount) : latest.creepCount;
+
+  const causalWorldModel = analyzeCausalSignals({
+    energyDeltaPct,
+    recentHostileEvents: Number(recentHostiles[0]?.c ?? 0),
+    liveHostileCount: Number(infra.hostileCount ?? 0),
+    towersCount: towers,
+    creepCount: latest.creepCount,
+    prevCreepCount,
+    constructionSites: Number(infra.constructionSites ?? 0),
+    cpuAvg: 0,
+  });
+
+  const underActiveAttack = causalWorldModel.primaryCause === "COMBAT_PRESSURE";
 
   const candidates: Array<{
     topicKey: string;
@@ -456,6 +529,18 @@ export async function scanCuriosityCloud(
     estIn: number;
     estOut: number;
   }> = [];
+
+  if (underActiveAttack && towers === 0) {
+    const attackBucket = Math.floor(latest.tick / 1500);
+    candidates.push({
+      topicKey: `combat_defense_no_tower_rcl${latest.rcl}_${attackBucket}`,
+      category: "COMBAT_DEFENSE",
+      question: `Esta sala (RCL ${latest.rcl}, 0 Torres, ${latest.creepCount} creeps) está sob ataque contínuo de Invader. Como defender eficientemente uma colônia sem Torre usando apoio da sala irmã mais avançada e evitar perda de energia em defenders fracos?`,
+      surpriseReason: `Ataque contínuo detectado (${Number(recentHostiles[0]?.c ?? 1)} alertas HOSTILE_DETECTED) em sala sem Torre (tick ${latest.tick}).`,
+      estIn: 1450,
+      estOut: 500,
+    });
+  }
 
   if (links >= 2 && linkEnergyTotal === 0) {
     candidates.push({
@@ -468,8 +553,8 @@ export async function scanCuriosityCloud(
     });
   }
 
-  // Anomalia estatística de queda súbita de energia (janela recente vs anterior)
-  if (snaps.length >= 10) {
+  // Anomalia estatística de queda súbita de energia — APENAS se NÃO estiver sob ataque (evita falso diagnóstico econômico!)
+  if (!underActiveAttack && snaps.length >= 10) {
     const recentAvg =
       snaps.slice(0, 5).reduce((s, r) => s + r.energyAvailable / Math.max(1, r.energyCapacity), 0) / 5;
     const prevAvg =
@@ -713,6 +798,11 @@ export async function decideQuestionCloud(
         });
         autoAppliedPatch = safePatch;
         nextRoiStatus = "APPLIED";
+
+        // F8.2: Registrar Experimento A/B com Auto-Reversão automática se KPI degradar
+        await registerTypeAExperimentCloud(sql, q.colonyId, q.id, safePatch.parameter, safePatch.value).catch(
+          () => null,
+        );
       } catch {
         // Se canal de escrita MMO não estiver ativo, apenas mantém STORED
       }
@@ -747,21 +837,41 @@ export async function decideQuestionCloud(
     });
   }
 
-  await sql`
-    INSERT INTO "OrionKnowledgeNode" (
-      "id", "topicKey", "domain", "title", "summary", "actionableRules",
-      "confidence", "timesReferenced", "sourceQuestionId", "createdAt", "updatedAt"
-    )
-    VALUES (
-      ${genId("kn")}, ${q.topicKey}, ${q.category}, ${title}, ${summary},
-      ${JSON.stringify(rulesList)}::jsonb, 0.85, 0, ${q.id}, ${now}::timestamptz, ${now}::timestamptz
-    )
-    ON CONFLICT ("topicKey") DO UPDATE SET
-      "title" = EXCLUDED."title",
-      "summary" = EXCLUDED."summary",
-      "actionableRules" = EXCLUDED."actionableRules",
-      "updatedAt" = EXCLUDED."updatedAt"
-  `;
+  const nodeVecLit = toPgVectorLiteral(computeSemanticVector64(`${title} ${summary}`));
+  try {
+    await sql`
+      INSERT INTO "OrionKnowledgeNode" (
+        "id", "topicKey", "domain", "title", "summary", "actionableRules",
+        "confidence", "timesReferenced", "sourceQuestionId", "embedding", "createdAt", "updatedAt"
+      )
+      VALUES (
+        ${genId("kn")}, ${q.topicKey}, ${q.category}, ${title}, ${summary},
+        ${JSON.stringify(rulesList)}::jsonb, 0.85, 0, ${q.id}, ${nodeVecLit}::vector, ${now}::timestamptz, ${now}::timestamptz
+      )
+      ON CONFLICT ("topicKey") DO UPDATE SET
+        "title" = EXCLUDED."title",
+        "summary" = EXCLUDED."summary",
+        "actionableRules" = EXCLUDED."actionableRules",
+        "embedding" = EXCLUDED."embedding",
+        "updatedAt" = EXCLUDED."updatedAt"
+    `;
+  } catch {
+    await sql`
+      INSERT INTO "OrionKnowledgeNode" (
+        "id", "topicKey", "domain", "title", "summary", "actionableRules",
+        "confidence", "timesReferenced", "sourceQuestionId", "createdAt", "updatedAt"
+      )
+      VALUES (
+        ${genId("kn")}, ${q.topicKey}, ${q.category}, ${title}, ${summary},
+        ${JSON.stringify(rulesList)}::jsonb, 0.85, 0, ${q.id}, ${now}::timestamptz, ${now}::timestamptz
+      )
+      ON CONFLICT ("topicKey") DO UPDATE SET
+        "title" = EXCLUDED."title",
+        "summary" = EXCLUDED."summary",
+        "actionableRules" = EXCLUDED."actionableRules",
+        "updatedAt" = EXCLUDED."updatedAt"
+    `;
+  }
 
   await sql`
     UPDATE "OrionQuestion"
@@ -993,7 +1103,7 @@ export async function buildOverviewCloud(
       LIMIT 40
     `,
     sql`
-      SELECT n.*, q."colonyId" AS "sourceColonyId", c."room" AS "roomName"
+      SELECT n.*, q."colonyId" AS "sourceColonyId", q."roiStatus" AS "sourceRoiStatus", c."room" AS "roomName"
       FROM "OrionKnowledgeNode" n
       LEFT JOIN "OrionQuestion" q ON q."id" = n."sourceQuestionId"
       LEFT JOIN "Colony" c ON c."id" = q."colonyId"
@@ -1010,17 +1120,16 @@ export async function buildOverviewCloud(
         COUNT(*) FILTER (WHERE "status" = 'MOCK' OR "provider" = 'mock')::int AS "mockCalls"
       FROM "AiAnalysis"
     `,
-    colonyId
-      ? sql`
-          SELECT e."reward", e."actualOutcome", d."tick", d."contextKey", d."actionKey",
-                 d."wasExploratory", d."alternatives", pv."version" AS "policyVersion"
-          FROM "Experience" e
-          JOIN "Decision" d ON d."id" = e."decisionId"
-          JOIN "PolicyVersion" pv ON pv."id" = d."policyVersionId"
-          WHERE d."colonyId" = ${colonyId} AND e."status" = 'EVALUATED'
-          ORDER BY d."tick" ASC
-        `
-      : Promise.resolve([]),
+    sql`
+      SELECT e."reward", e."actualOutcome", d."tick", d."contextKey", d."actionKey",
+             d."wasExploratory", d."alternatives", pv."version" AS "policyVersion"
+      FROM "Experience" e
+      JOIN "Decision" d ON d."id" = e."decisionId"
+      JOIN "Colony" c ON c."id" = d."colonyId"
+      JOIN "PolicyVersion" pv ON pv."id" = d."policyVersionId"
+      WHERE c."environment" = 'MMO' AND e."status" = 'EVALUATED'
+      ORDER BY d."tick" ASC
+    `,
     sql`
       SELECT
         (SELECT COUNT(*)::int FROM "Colony") AS "colonies",
@@ -1150,50 +1259,58 @@ export async function buildOverviewCloud(
   }
   const selfCorrectionRate = errorEvents > 0 ? recoveredAfterError / errorEvents : 0;
 
-  // Eixo 3: Conhecimento VALIDADO na prática (STORED vale 0 pts!)
+  // Eixo 3 (IMC v3 Rigoroso): STORED=0, APPLIED=+3, VALIDATED=+12, ROI_FAILED=-5 (sem saturação artificial!)
   const qRows = orionQuestions as Array<Record<string, unknown>>;
   const appliedKnowledge = qRows.filter((q) => q.roiStatus === "APPLIED").length;
   const validatedKnowledge = qRows.filter((q) => q.roiStatus === "VALIDATED").length;
+  const roiFailedCount = (orionJournal as Array<Record<string, unknown>>).filter(
+    (j) => j.kind === "ROI_FAILED",
+  ).length;
 
   const distinctContexts = new Set(exps.map((e) => String(e.contextKey))).size;
-  const distinctEnvironments = 1; // Hoje 1 laboratório (Screeps). Subirá ao entrar em novos mundos!
 
-  // Pontuação rigorosa dos 5 eixos (0–200 cada = max 1000)
-  const axisExperience = Math.min(
-    200,
-    Math.round(Math.min(1, evaluatedDecisions / 1500) * 100 + positiveRate * 100),
-  );
-  const axisHeuristicOverride = Math.min(
-    200,
-    Math.round(Math.min(120, l1OverrodeB1Count * 3) + Math.min(80, distinctContexts * 6)),
-  );
-  const axisValidatedKnowledge = Math.min(
-    200,
-    appliedKnowledge * 20 + validatedKnowledge * 40,
-  );
-  const axisSelfCorrection =
-    errorEvents >= 3 ? Math.min(200, Math.round(selfCorrectionRate * 200)) : 0;
-  const axisMultiDomain = Math.min(200, distinctEnvironments * 40);
+  // Eixo 5 (Transferência Multi-Ambiente): 1 (Screeps) + mundos adicionais com execuções reais auditadas (ex.: paper-trading)
+  let extraValidatedWorlds = 0;
+  let worldRunsSummary: Array<Record<string, unknown>> = [];
+  try {
+    const worldCountRows = (await sql`
+      SELECT COUNT(DISTINCT "domainId")::int AS "cnt"
+      FROM "OrionWorldRun"
+      WHERE "stepsExecuted" >= 50
+    `) as Array<{ cnt: number }>;
+    extraValidatedWorlds = Number(worldCountRows[0]?.cnt ?? 0);
+    worldRunsSummary = (await sql`
+      SELECT "id", "domainId", "symbol", "stepsExecuted", "returnPct", "buyAndHoldReturnPct",
+             "drawdownPct", "neuralTrainSteps", "policyEvolutionVerdict", "createdAt"
+      FROM "OrionWorldRun"
+      ORDER BY "createdAt" DESC
+      LIMIT 10
+    `) as Array<Record<string, unknown>>;
+  } catch {
+    // Tabela OrionWorldRun ainda não criada até o primeiro episódio multi-mundo
+  }
+  const distinctEnvironments = 1 + extraValidatedWorlds;
 
-  const imcScore =
-    axisExperience +
-    axisHeuristicOverride +
-    axisValidatedKnowledge +
-    axisSelfCorrection +
-    axisMultiDomain;
-
-  const stage =
-    imcScore >= 850
-      ? "SOBERANO EVOLUTIVO"
-      : imcScore >= 700
-        ? "GENERALISTA MULTI-AMBIENTE"
-        : imcScore >= 500
-          ? "ESTRATÉGICO AUTOCORRETIVO"
-          : imcScore >= 300
-            ? "APRENDIZ ADAPTATIVO"
-            : imcScore >= 150
-              ? "NEONATO OPERACIONAL"
-              : "EMBRIONÁRIO";
+  // Pontuação rigorosa via cognitive-math.ts (F8.1 + F8.5 — 100% testada em Vitest)
+  const imcV3 = computeImcV3({
+    evaluatedDecisions,
+    positiveDecisions: positiveCount,
+    l1OverrodeB1Count,
+    distinctContexts,
+    appliedKnowledge,
+    validatedKnowledge,
+    roiFailedCount,
+    errorEvents,
+    recoveredAfterError,
+    distinctEnvironments,
+  });
+  const imcScore = imcV3.score;
+  const stage = imcV3.stage;
+  const axisExperience = imcV3.axes[0].score;
+  const axisHeuristicOverride = imcV3.axes[1].score;
+  const axisValidatedKnowledge = imcV3.axes[2].score;
+  const axisSelfCorrection = imcV3.axes[3].score;
+  const axisMultiDomain = imcV3.axes[4].score;
 
   // Quartis Q1..Q4 reais
   const quartiles: Array<Record<string, unknown>> = [];
@@ -1354,6 +1471,10 @@ export async function buildOverviewCloud(
     orionQuestions,
     orionKnowledge,
     orionJournal,
+    worlds: {
+      activeDomainsCount: distinctEnvironments,
+      runs: worldRunsSummary,
+    },
     telegramConfigured: getTelegramCfg(env) !== null,
     daemon: {
       enabled: screepsLinkEnabled,
@@ -1517,34 +1638,68 @@ export async function evaluateKnowledgeRoiCloud(
 
   for (const q of applied) {
     const appliedAt = new Date(q.updatedAt);
-    const minWindowMs = 10 * 60 * 1000; // mínimo 10 min (~170+ ticks) após aplicar
+    const minWindowMs = 90 * 60 * 1000; // F8.1 rigoroso: mínimo 90 min (~1.500+ ticks) após aplicar
     if (Date.now() - appliedAt.getTime() < minWindowMs) {
       continue;
     }
 
-    const [beforeSnaps, afterSnaps] = (await Promise.all([
+    const [beforeSnaps, afterSnaps, beforeExp, afterExp] = (await Promise.all([
       sql`
         SELECT AVG("energyAvailable"::float / GREATEST(1, "energyCapacity")) AS "avgE", COUNT(*)::int AS "n"
         FROM "ColonySnapshot"
         WHERE "colonyId" = ${colonyId} AND "observedAt" < ${q.updatedAt}::timestamptz
-          AND "observedAt" >= (${q.updatedAt}::timestamptz - INTERVAL '30 minutes')
+          AND "observedAt" >= (${q.updatedAt}::timestamptz - INTERVAL '2 hours')
       `,
       sql`
         SELECT AVG("energyAvailable"::float / GREATEST(1, "energyCapacity")) AS "avgE", COUNT(*)::int AS "n"
         FROM "ColonySnapshot"
         WHERE "colonyId" = ${colonyId} AND "observedAt" >= ${q.updatedAt}::timestamptz
       `,
-    ])) as [Array<{ avgE: number | null; n: number }>, Array<{ avgE: number | null; n: number }>];
+      sql`
+        SELECT AVG(e."reward")::float AS "avgR", COUNT(*)::int AS "n"
+        FROM "Experience" e
+        JOIN "Decision" d ON d."id" = e."decisionId"
+        WHERE d."colonyId" = ${colonyId} AND e."status" = 'EVALUATED'
+          AND e."createdAt" < ${q.updatedAt}::timestamptz
+          AND e."createdAt" >= (${q.updatedAt}::timestamptz - INTERVAL '2 hours')
+      `,
+      sql`
+        SELECT AVG(e."reward")::float AS "avgR", COUNT(*)::int AS "n"
+        FROM "Experience" e
+        JOIN "Decision" d ON d."id" = e."decisionId"
+        WHERE d."colonyId" = ${colonyId} AND e."status" = 'EVALUATED'
+          AND e."createdAt" >= ${q.updatedAt}::timestamptz
+      `,
+    ])) as [
+      Array<{ avgE: number | null; n: number }>,
+      Array<{ avgE: number | null; n: number }>,
+      Array<{ avgR: number | null; n: number }>,
+      Array<{ avgR: number | null; n: number }>,
+    ];
 
+    const nBefore = Number(beforeSnaps[0]?.n ?? 0);
     const nAfter = Number(afterSnaps[0]?.n ?? 0);
-    if (nAfter < 5) continue;
+    if (nBefore < 10 || nAfter < 25) continue;
 
     evaluated += 1;
     const beforeE = Number(beforeSnaps[0]?.avgE ?? 0.5);
     const afterE = Number(afterSnaps[0]?.avgE ?? 0);
     const deltaPct = Math.round((afterE - beforeE) * 1000) / 10;
+    const beforeR = Number(beforeExp[0]?.avgR ?? 0);
+    const afterR = Number(afterExp[0]?.avgR ?? 0);
+    const deltaR = Math.round((afterR - beforeR) * 1000) / 1000;
 
-    if (afterE >= beforeE + 0.03 || (beforeE >= 0.85 && afterE >= 0.85)) {
+    const verdict = evaluateRoiVerdict({
+      nBefore,
+      nAfter,
+      beforeEnergyRatio: beforeE,
+      afterEnergyRatio: afterE,
+      beforeReward: beforeR,
+      afterReward: afterR,
+      afterExpCount: Number(afterExp[0]?.n ?? 0),
+    });
+
+    if (verdict === "VALIDATED") {
       validated += 1;
       await sql`
         UPDATE "OrionQuestion"
@@ -1555,9 +1710,25 @@ export async function evaluateKnowledgeRoiCloud(
         INSERT INTO "OrionJournalEntry" ("id", "colonyId", "kind", "title", "content", "metrics", "createdAt")
         VALUES (
           ${genId("jrn")}, ${colonyId}, 'ROI_VALIDATED',
-          ${`ROI Comprovado: ${q.topicKey}`},
-          ${`Energia média validada em ${Math.round(afterE * 100)}% (antes: ${Math.round(beforeE * 100)}%, Δ ${deltaPct >= 0 ? "+" : ""}${deltaPct}% em ${nAfter} snapshots). Conhecimento promovido a VALIDATED no IMC.`},
-          ${JSON.stringify({ questionId: q.id, beforeE, afterE, deltaPct, nAfter })}::jsonb,
+          ${`ROI Comprovado (F8.1): ${q.topicKey}`},
+          ${`Ganho estatístico real em ${nAfter} snapshots (90+ min): Energia ${Math.round(beforeE * 100)}% → ${Math.round(afterE * 100)}% (Δ ${deltaPct >= 0 ? "+" : ""}${deltaPct}%), Recompensa L1 Δ ${deltaR >= 0 ? "+" : ""}${deltaR}. Promovido a VALIDATED.`},
+          ${JSON.stringify({ questionId: q.id, beforeE, afterE, deltaPct, beforeR, afterR, deltaR, nBefore, nAfter })}::jsonb,
+          ${now}::timestamptz
+        )
+      `;
+    } else if (verdict === "FAILED") {
+      await sql`
+        UPDATE "OrionQuestion"
+        SET "roiStatus" = 'STORED', "updatedAt" = ${now}::timestamptz
+        WHERE "id" = ${q.id}
+      `;
+      await sql`
+        INSERT INTO "OrionJournalEntry" ("id", "colonyId", "kind", "title", "content", "metrics", "createdAt")
+        VALUES (
+          ${genId("jrn")}, ${colonyId}, 'ROI_FAILED',
+          ${`Autocrítica ROI Negativo: ${q.topicKey}`},
+          ${`Hipótese não gerou ganho após ${nAfter} snapshots (Energia ${Math.round(beforeE * 100)}% → ${Math.round(afterE * 100)}%, Δ ${deltaPct}%; L1 Δ ${deltaR}). Revertido para STORED com penalidade no IMC.`},
+          ${JSON.stringify({ questionId: q.id, beforeE, afterE, deltaPct, beforeR, afterR, deltaR, nBefore, nAfter })}::jsonb,
           ${now}::timestamptz
         )
       `;
@@ -1565,4 +1736,270 @@ export async function evaluateKnowledgeRoiCloud(
   }
 
   return { evaluated, validated };
+}
+
+const DEFAULT_SAFE_VALUES: Record<string, number | string> = {
+  targetHarvestersPerSource: 2,
+  targetUpgraders: 2,
+  targetBuilders: 1,
+  spawnEnergyReserveRatio: 0.5,
+  repairThresholdRatio: 0.75,
+  reusePathTicks: 5,
+  workerBodyProfile: "BALANCED",
+};
+
+/**
+ * F8.2 — Registra um ajuste Tipo A como Experimento A/B monitorado para Auto-Reversão.
+ */
+async function registerTypeAExperimentCloud(
+  sql: SqlClient,
+  colonyId: string,
+  questionId: string,
+  parameter: string,
+  appliedValue: number | string,
+): Promise<void> {
+  await sql`
+    CREATE TABLE IF NOT EXISTS "OrionExperiment" (
+      "id" TEXT PRIMARY KEY,
+      "colonyId" TEXT NOT NULL,
+      "questionId" TEXT NOT NULL,
+      "parameter" TEXT NOT NULL,
+      "previousValue" TEXT NOT NULL,
+      "appliedValue" TEXT NOT NULL,
+      "baselineEnergy" DOUBLE PRECISION NOT NULL DEFAULT 0.5,
+      "status" TEXT NOT NULL DEFAULT 'ACTIVE',
+      "startedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      "resolvedAt" TIMESTAMPTZ
+    )
+  `;
+  const baselineRows = (await sql`
+    SELECT AVG("energyAvailable"::float / GREATEST(1, "energyCapacity")) AS "avgE"
+    FROM "ColonySnapshot"
+    WHERE "colonyId" = ${colonyId} AND "observedAt" >= (NOW() - INTERVAL '30 minutes')
+  `) as Array<{ avgE: number | null }>;
+  const baselineEnergy = Number(baselineRows[0]?.avgE ?? 0.5);
+  const prevVal = String(DEFAULT_SAFE_VALUES[parameter] ?? appliedValue);
+
+  await sql`
+    INSERT INTO "OrionExperiment" ("id", "colonyId", "questionId", "parameter", "previousValue", "appliedValue", "baselineEnergy", "status")
+    VALUES (${genId("expab")}, ${colonyId}, ${questionId}, ${parameter}, ${prevVal}, ${String(appliedValue)}, ${baselineEnergy}, 'ACTIVE')
+  `;
+}
+
+/**
+ * F8.2 — Audita experimentos Tipo A ativos após 30+ min: reverte automaticamente se KPI degradar!
+ */
+export async function evaluateActiveExperimentsCloud(
+  sql: SqlClient,
+  env: OrionCloudEnv,
+  colonyId: string,
+): Promise<{ checked: number; reverted: number; confirmed: number }> {
+  let active: Array<{
+    id: string;
+    questionId: string;
+    parameter: string;
+    previousValue: string;
+    appliedValue: string;
+    baselineEnergy: number;
+    startedAt: string;
+  }> = [];
+  try {
+    active = (await sql`
+      SELECT * FROM "OrionExperiment"
+      WHERE "colonyId" = ${colonyId} AND "status" = 'ACTIVE'
+      ORDER BY "startedAt" ASC
+      LIMIT 3
+    `) as typeof active;
+  } catch {
+    return { checked: 0, reverted: 0, confirmed: 0 };
+  }
+
+  let checked = 0;
+  let reverted = 0;
+  let confirmed = 0;
+  const now = new Date().toISOString();
+
+  for (const exp of active) {
+    if (Date.now() - new Date(exp.startedAt).getTime() < 30 * 60 * 1000) continue;
+
+    const afterRows = (await sql`
+      SELECT AVG("energyAvailable"::float / GREATEST(1, "energyCapacity")) AS "avgE", COUNT(*)::int AS "n"
+      FROM "ColonySnapshot"
+      WHERE "colonyId" = ${colonyId} AND "observedAt" >= ${exp.startedAt}::timestamptz
+    `) as Array<{ avgE: number | null; n: number }>;
+
+    if (Number(afterRows[0]?.n ?? 0) < 15) continue;
+    checked += 1;
+    const afterE = Number(afterRows[0]?.avgE ?? 0.5);
+    const delta = afterE - Number(exp.baselineEnergy);
+
+    if (delta <= -0.06) {
+      reverted += 1;
+      const numPrev = Number(exp.previousValue);
+      const restoreVal = Number.isFinite(numPrev) ? numPrev : exp.previousValue;
+      const linkOn = await getScreepsLinkEnabled(sql);
+      if (linkOn) {
+        await writeScreepsCommandSegment(env, {
+          commandId: genId("orion_rev"),
+          policyVersion: `orion-revert-${Date.now().toString().slice(-4)}`,
+          parameters: { [exp.parameter]: restoreVal },
+          issuedAt: now,
+        }).catch(() => null);
+      }
+      await sql`UPDATE "OrionExperiment" SET "status" = 'REVERTED', "resolvedAt" = NOW() WHERE "id" = ${exp.id}`;
+      await sql`UPDATE "OrionQuestion" SET "roiStatus" = 'STORED', "updatedAt" = NOW() WHERE "id" = ${exp.questionId}`;
+      await sql`
+        INSERT INTO "OrionJournalEntry" ("id", "colonyId", "kind", "title", "content", "createdAt")
+        VALUES (
+          ${genId("jrn")}, ${colonyId}, 'AUTO_REVERT_TYPE_A',
+          ${`Auto-Reversão A/B: ${exp.parameter}`},
+          ${`Ajuste ${exp.parameter}=${exp.appliedValue} degradou energia em ${Math.round(delta * 100)}%. ORION reverteu autonomamente para ${exp.previousValue}.`},
+          NOW()
+        )
+      `;
+      await sendTelegramAlertCloud(
+        env,
+        `AUTO-REVERSÃO A/B (${exp.parameter})`,
+        `O experimento ${exp.parameter}=${exp.appliedValue} degradou a energia (${Math.round(delta * 100)}%). O ORION reverteu sozinho para ${exp.previousValue}.`,
+        "WARNING",
+      ).catch(() => false);
+    } else if (delta >= 0.03) {
+      confirmed += 1;
+      await sql`UPDATE "OrionExperiment" SET "status" = 'CONFIRMED', "resolvedAt" = NOW() WHERE "id" = ${exp.id}`;
+    }
+  }
+
+  return { checked, reverted, confirmed };
+}
+
+/**
+ * Limpeza silenciosa de perguntas PENDING antigas da fase de construção (sem registrar como REJECTED).
+ */
+export async function purgePendingQuestionsSilentCloud(sql: SqlClient): Promise<number> {
+  const deleted = (await sql`
+    DELETE FROM "OrionQuestion" WHERE "status" = 'PENDING' RETURNING "id"
+  `) as Array<{ id: string }>;
+  return deleted.length;
+}
+
+async function ensureWorldRunTable(sql: SqlClient): Promise<void> {
+  await sql`
+    CREATE TABLE IF NOT EXISTS "OrionWorldRun" (
+      "id" TEXT PRIMARY KEY,
+      "domainId" TEXT NOT NULL,
+      "symbol" TEXT NOT NULL,
+      "dataSource" TEXT NOT NULL,
+      "stepsExecuted" INT NOT NULL,
+      "initialCashUsd" DOUBLE PRECISION NOT NULL,
+      "finalEquityUsd" DOUBLE PRECISION NOT NULL,
+      "returnPct" DOUBLE PRECISION NOT NULL,
+      "buyAndHoldReturnPct" DOUBLE PRECISION NOT NULL,
+      "drawdownPct" DOUBLE PRECISION NOT NULL,
+      "tradeCount" INT NOT NULL,
+      "winRate" DOUBLE PRECISION NOT NULL,
+      "neuralTrainSteps" INT NOT NULL,
+      "neuralParameterCount" INT NOT NULL,
+      "distilledRulesTriggered" INT NOT NULL,
+      "policyEvolutionVerdict" TEXT NOT NULL,
+      "avgReward" DOUBLE PRECISION NOT NULL,
+      "neuralWeightsJson" JSONB,
+      "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
+}
+
+export async function getWorldRunsCloud(sql: SqlClient) {
+  await ensureWorldRunTable(sql);
+  const runs = (await sql`
+    SELECT "id", "domainId", "symbol", "dataSource", "stepsExecuted",
+           "initialCashUsd", "finalEquityUsd", "returnPct", "buyAndHoldReturnPct",
+           "drawdownPct", "tradeCount", "winRate", "neuralTrainSteps",
+           "neuralParameterCount", "distilledRulesTriggered",
+           "policyEvolutionVerdict", "avgReward", "createdAt"
+    FROM "OrionWorldRun"
+    ORDER BY "createdAt" DESC
+    LIMIT 20
+  `) as Array<Record<string, unknown>>;
+  const domains = Array.from(new Set(["screeps", ...runs.map((r) => String(r.domainId))]));
+  return { activeDomains: domains, runs };
+}
+
+/**
+ * Fase 10.1 + 10.2: Executa 1 episódio real do Mundo #2 (Paper-Trading) usando @aksurim/orion-core
+ * + OrionNeuralPolicy (carregando e evoluindo os pesos neurais persistidos no Neon).
+ */
+export async function runPaperTradingWorldCloud(
+  sql: SqlClient,
+  options?: { symbol?: string; useLiveBinance?: boolean; seed?: number },
+) {
+  await ensureWorldRunTable(sql);
+  const symbol = (options?.symbol || "BTCUSDT").toUpperCase().replace(/[^A-Z0-9_]/g, "");
+
+  // Carrega os últimos neurônios treinados deste domínio para aprendizado contínuo
+  let previousWeights: SerializedNeuralPolicy | undefined;
+  const lastWeightsRow = (await sql`
+    SELECT "neuralWeightsJson"
+    FROM "OrionWorldRun"
+    WHERE "domainId" = 'paper-trading' AND "neuralWeightsJson" IS NOT NULL
+    ORDER BY "createdAt" DESC
+    LIMIT 1
+  `) as Array<{ neuralWeightsJson: SerializedNeuralPolicy | null }>;
+  if (lastWeightsRow[0]?.neuralWeightsJson) {
+    previousWeights = lastWeightsRow[0].neuralWeightsJson;
+  }
+
+  let candles: Candle[] | undefined;
+  let dataSource = "MULTI_REGIME_SIM";
+  if (options?.useLiveBinance) {
+    try {
+      candles = await fetchBinancePublicCandles(symbol, "15m", 160);
+      dataSource = "BINANCE_PUBLIC_LIVE";
+    } catch {
+      dataSource = "MULTI_REGIME_SIM_FALLBACK";
+    }
+  }
+
+  const episode = await runOrionPaperTradingEpisode({
+    symbol: dataSource === "BINANCE_PUBLIC_LIVE" ? symbol : `${symbol}_PAPER`,
+    candles,
+    seed: options?.seed ?? (Date.now() % 1_000_000),
+    initialWeights: previousWeights,
+  });
+
+  const runId = genId("wrun");
+  await sql`
+    INSERT INTO "OrionWorldRun" (
+      "id", "domainId", "symbol", "dataSource", "stepsExecuted",
+      "initialCashUsd", "finalEquityUsd", "returnPct", "buyAndHoldReturnPct",
+      "drawdownPct", "tradeCount", "winRate", "neuralTrainSteps",
+      "neuralParameterCount", "distilledRulesTriggered",
+      "policyEvolutionVerdict", "avgReward", "neuralWeightsJson", "createdAt"
+    )
+    VALUES (
+      ${runId}, ${episode.domainId}, ${episode.symbol}, ${dataSource}, ${episode.stepsExecuted},
+      ${episode.initialCashUsd}, ${episode.finalPortfolio.equityUsd}, ${episode.finalPortfolio.returnPct},
+      ${episode.buyAndHoldReturnPct}, ${episode.finalPortfolio.drawdownPct},
+      ${episode.finalPortfolio.tradeCount}, ${episode.finalPortfolio.winRate},
+      ${episode.neuralTrainSteps}, ${episode.neuralParameterCount},
+      ${episode.distilledRulesTriggered}, ${episode.policyEvolutionVerdict},
+      ${episode.avgReward}, ${JSON.stringify(episode.exportedWeights)}::jsonb, NOW()
+    )
+  `;
+
+  return {
+    runId,
+    dataSource,
+    domainId: episode.domainId,
+    symbol: episode.symbol,
+    stepsExecuted: episode.stepsExecuted,
+    finalPortfolio: episode.finalPortfolio,
+    buyAndHoldReturnPct: episode.buyAndHoldReturnPct,
+    outperformedBuyAndHold: episode.outperformedBuyAndHold,
+    neuralTrainSteps: episode.neuralTrainSteps,
+    neuralParameterCount: episode.neuralParameterCount,
+    distilledRulesTriggered: episode.distilledRulesTriggered,
+    policyEvolutionVerdict: episode.policyEvolutionVerdict,
+    policyEvolutionReason: episode.policyEvolutionReason,
+    avgReward: episode.avgReward,
+  };
 }

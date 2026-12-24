@@ -201,6 +201,37 @@ function findRemoteRoomUnderAttack(
     return null;
   }
 
+  // Prioridade 1 (Defesa Fraterna Inter-Salas): socorrer qualquer sala irmã própria sem Tower sob ataque!
+  if (room.energyCapacityAvailable >= 1000) {
+    for (const rName in Game.rooms) {
+      if (rName === room.name) continue;
+      const sister = Game.rooms[rName];
+      if (!sister.controller?.my) continue;
+      const sisterTowers = sister.find(FIND_MY_STRUCTURES, {
+        filter: (s) => s.structureType === STRUCTURE_TOWER,
+      }).length;
+      if (sisterTowers > 0) continue;
+      if (sister.find(FIND_HOSTILE_CREEPS).length === 0) continue;
+
+      let hasPaladin = false;
+      for (const name in Game.creeps) {
+        const c = Game.creeps[name];
+        if (
+          c.memory.role === "remoteDefender" &&
+          c.memory.targetRoom === rName &&
+          (c.ticksToLive === undefined || c.ticksToLive >= 60)
+        ) {
+          hasPaladin = true;
+          break;
+        }
+      }
+      if (!hasPaladin) {
+        return rName;
+      }
+    }
+  }
+
+  // Prioridade 2: salas remotas reservadas sob ataque
   const targets = getReserveTargets(room.name);
   for (const targetRoom of targets) {
     if (!isRemoteRoomThreatened(state, targetRoom)) {
@@ -386,7 +417,24 @@ export function runSpawnManager(
       : needsRepair
         ? Math.min(1, policy.targetBuilders)
         : 0;
-  const targetDefenders = hostilesCount > 0 ? Math.min(2, hostilesCount) : 0;
+  const hasTower =
+    room.find(FIND_MY_STRUCTURES, {
+      filter: (s) => s.structureType === STRUCTURE_TOWER,
+    }).length > 0;
+  let hasStrongSister = false;
+  for (const rName in Game.rooms) {
+    if (rName === room.name) continue;
+    const sister = Game.rooms[rName];
+    if (sister.controller?.my && sister.energyCapacityAvailable >= 1000) {
+      hasStrongSister = true;
+      break;
+    }
+  }
+  // Insight validado do ORION (Tipo B): sem Torre e com sala irmã forte, não queima energia em defender local fraco
+  const deferDefenseToSister =
+    !hasTower && hasStrongSister && room.energyCapacityAvailable < 700;
+  const targetDefenders =
+    hostilesCount > 0 && !deferDefenseToSister ? Math.min(2, hostilesCount) : 0;
   const targetHaulers = staticMiningActive
     ? Math.max(1, Math.min(2, containerSources.length))
     : 0;

@@ -11,12 +11,16 @@ import {
   buildOverviewCloud,
   decideProposalCloud,
   decideQuestionCloud,
+  evaluateActiveExperimentsCloud,
   evaluateKnowledgeRoiCloud,
   getFreeCuriosityEnabled,
   getScreepsLinkEnabled,
+  getWorldRunsCloud,
   handleTelegramWebhookCloud,
   markQuestionAppliedCloud,
+  purgePendingQuestionsSilentCloud,
   runAuthenticCuriosityReflectionCloud,
+  runPaperTradingWorldCloud,
   scanCuriosityCloud,
   sendTelegramAlertCloud,
   setFreeCuriosityEnabled,
@@ -231,6 +235,26 @@ export default {
         return jsonResponse({ ok: true, result, overview });
       }
 
+      if (method === "POST" && pathname === "/api/orion/questions/purge-pending") {
+        const purged = await purgePendingQuestionsSilentCloud(sql);
+        const overview = await buildOverviewCloud(sql, env);
+        return jsonResponse({ ok: true, purged, overview });
+      }
+
+      if (method === "GET" && pathname === "/api/worlds/status") {
+        const worlds = await getWorldRunsCloud(sql);
+        return jsonResponse({ ok: true, worlds });
+      }
+
+      if (method === "POST" && pathname === "/api/worlds/paper-trading/run") {
+        const body = await readJson(request);
+        const symbol = typeof body.symbol === "string" ? body.symbol : "BTCUSDT";
+        const useLiveBinance = body.useLiveBinance === true;
+        const result = await runPaperTradingWorldCloud(sql, { symbol, useLiveBinance });
+        const overview = await buildOverviewCloud(sql, env);
+        return jsonResponse({ ok: true, result, overview });
+      }
+
       if (method === "POST" && pathname === "/api/orion/roi/evaluate") {
         const pre = await buildOverviewCloud(sql, env);
         const colonyId = pre.activeColony ? String(pre.activeColony.id) : null;
@@ -297,7 +321,29 @@ export default {
           return;
         }
         const summary = await syncScreepsToNeon(sql, env);
+        // Cooldown de 5 min por sala/tipo no Telegram para evitar spam de alertas repetidos
+        const sentKinds = new Set<string>();
         for (const ev of summary.criticalEvents) {
+          const dedupKey = `ALERT_${summary.room}_${ev.kind}`;
+          if (sentKinds.has(dedupKey)) continue;
+          sentKinds.add(dedupKey);
+
+          let shouldSend = true;
+          try {
+            const lastAlert = (await sql`
+              SELECT "updatedAt" FROM "OrionSetting" WHERE "key" = ${dedupKey} LIMIT 1
+            `) as Array<{ updatedAt: string }>;
+            if (
+              lastAlert.length > 0 &&
+              Date.now() - new Date(lastAlert[0].updatedAt).getTime() < 5 * 60 * 1000
+            ) {
+              shouldSend = false;
+            }
+          } catch {
+            // tabela ainda não existe
+          }
+          if (!shouldSend) continue;
+
           const details = `Sala ${summary.room} · Tick #${ev.tick} · ${JSON.stringify(ev.payload).slice(0, 220)}`;
           await sendTelegramAlertCloud(
             env,
@@ -305,9 +351,15 @@ export default {
             details,
             ev.kind === "POLICY_ROLLED_BACK" ? "WARNING" : "CRITICAL",
           ).catch(() => false);
+          await sql`
+            INSERT INTO "OrionSetting" ("key", "value", "updatedAt")
+            VALUES (${dedupKey}, ${String(ev.tick)}, NOW())
+            ON CONFLICT ("key") DO UPDATE SET "value" = EXCLUDED."value", "updatedAt" = NOW()
+          `.catch(() => null);
         }
         await scanCuriosityCloud(sql, env, summary.colonyId).catch(() => null);
         await runAuthenticCuriosityReflectionCloud(sql, env, summary.colonyId).catch(() => null);
+        await evaluateActiveExperimentsCloud(sql, env, summary.colonyId).catch(() => null);
         await evaluateKnowledgeRoiCloud(sql, summary.colonyId).catch(() => null);
       })(),
     );

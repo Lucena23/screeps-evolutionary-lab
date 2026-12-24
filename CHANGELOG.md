@@ -129,3 +129,27 @@ Registro aditivo; não alterar entradas antigas. Correções e novas decisões e
 - **Controles na UI (`public/index.html`, `app.js`, `index.ts`):** interruptor `● CURIOSIDADE AUTÊNTICA: ATIVA / PAUSADA` (`POST /api/orion/curiosity/toggle`), botão `Refletir Agora` (`POST /api/orion/curiosity/reflect`) e saldo diário em tempo real no card FinOps.
 - **Card "Atenção do Operador" multi-sala + Despoluição visual (`orion-brain.ts`, `public/`):** alerta no topo exibindo dúvidas `PENDING`, Sonhos de Código TypeScript novos (com botão `✓ Marcar visto`) e propostas pendentes identificando a sala (`[W3S57]`, `[W4S57]`, ...), badge numérico na sidebar e auditoria estatística recolhida em sanfona.
 - **Hotfix telemetria multi-sala (`src/main.ts`):** limpeza automática de `roomReservations`/`remoteRooms` quando uma sala vira colônia própria (`controller.my === true`).
+
+## 1.3.1 — 24/12/2026 — Fase 8.1: IMC v3 Global, Validador Estatístico de ROI e Defesa Fraterna
+- **IMC v3 Global (`apps/orion-cloud/src/orion-brain.ts`):** consciência única do ORION agregando experiências avaliadas de todas as salas/ambientes MMO (não zera ao alternar entre `W3S57` e `W4S57`); Eixo 3 recalibrado sem inflação (`STORED=0`, `APPLIED=+3`, `VALIDATED=+12`, `ROI_FAILED=-5`).
+- **Validador Estatístico de ROI endurecido (`evaluateKnowledgeRoiCloud`):** janela mínima elevada para `90 min` e `>= 25` snapshots pós-aplicação vs `>= 10` anteriores, exigindo ganho real em energia (`>= +4%`) ou recompensa `L1` (`>= +0.05`) e registrando `ROI_FAILED` no Diário quando degradar.
+- **Defesa Fraterna + 1º Sonho Tipo B do ORION (`src/colony/spawn-manager.ts`, `src/main.ts`, `src/roles/pioneer.ts`):** `W3S57` envia Paladino `1.400 E` para socorrer salas irmãs sem Torre, suprimindo defenders locais suicidas e ativando modo evasivo para creeps civis.
+- **Roadmap Fases 8–10:** gravado no `CHECKLIST.md` com metas científicas de curto, médio e longo prazo até o Mundo #2 (Paper-Trading).
+
+## 1.4.0 — 24/12/2026 — Fase 8 Completa: Experimentos A/B Tipo A, Memória Vetorial `pgvector`, World Model Causal e Suíte `Vitest`
+- **F8.2 — Experimentos A/B com Auto-Reversão (`OrionExperiment` em `orion-brain.ts`):** todo ajuste Tipo A gera experimento monitorado; após 30+ min e ≥ 15 snapshots, se a energia degradar ≥ 6%, o ORION reverte automaticamente para o valor anterior no Screeps, registra `AUTO_REVERT_TYPE_A` no Diário e notifica no Telegram.
+- **F8.3 — Memória Vetorial Real (`pgvector` no Neon):** habilitada extensão `vector`, adicionada coluna `embedding vector(64)` em `OrionKnowledgeNode` (com backfill dos nós existentes) e busca semântica nativa por distância de cosseno (`<=>`) antes de qualquer consulta paga.
+- **F8.4 — World Model Causal + Sensores Ricos (`cognitive-math.ts`, `src/main.ts`):** snapshot agora inclui `constructionSites` e `creepCounts` por papel; `analyzeCausalSignals` cruza combate, população, obras e energia simultaneamente.
+- **F8.5 — Núcleo Matemático Puro + Suíte `Vitest` (`apps/orion-cloud/src/cognitive-math.ts`, `tests/cognitive-math.test.ts`):** provas automatizadas para IMC v3, Validador de ROI, Vetorização Semântica 64d e World Model Causal, além de rota silenciosa `/api/orion/questions/purge-pending`.
+
+## 1.5.0 — 24/12/2026 — Fase 9 Completa: Núcleo Cognitivo Agnóstico (`packages/orion-core`), Evolução A/B sem LLM e Destilação `$0`
+- **F9.1 (`packages/orion-core/src/contracts.ts`):** contratos 100% puros e agnósticos de domínio (`DomainObservation`, `PolicyParameterSpec`, `DomainReadAdapter`, `DomainWriteAdapter`) — zero acoplamento ao Screeps, prontos para qualquer ambiente (Paper-Trading, Cloud Ops, etc.).
+- **F9.2 (`src/welford.ts`, `src/policy-evolver.ts`):** estatística incremental de Welford (`mean`, `variance`, `stdDev`, `UCB1`), mutação controlada de parâmetros em faixas seguras e Comparador A/B Científico Estratificado (`INSUFFICIENT_DATA | PROMOTE | HOLD | ROLLBACK`) operando a custo `$0`.
+- **F9.3 (`src/knowledge-distiller.ts`):** motor de destilação de conhecimento que executa regras condicionais multi-domínio localmente a custo `$0` com reforço adaptativo de confiança.
+- **Evidência automatizada (`tests/orion-core.test.ts`):** suíte Vitest cobrindo Welford/UCB1, mutação segura, A/B estratificado e execução multi-domínio (`paper-trading`).
+
+
+## 1.6.0 — 24/12/2026 — Fase 10 (Mundo #2 Paper-Trading + Rede Neural Própria MLP)
+- **F10.2 — Rede Neural Própria Leve (`packages/orion-core/src/neural-policy.ts`):** implementada `OrionNeuralPolicy` (MLP em TypeScript puro, zero dependência de LLM/Python, normalização online Welford, treinamento REINFORCE com baseline móvel, gradient clipping, weight decay L2 e serialização JSON para persistência contínua no Neon).
+- **F10.1 — Adaptador do Mundo #2 (`adapters/paper-trading`):** criado pacote `@aksurim/orion-paper-trading` acoplando o mesmo `@aksurim/orion-core` (zero código Screeps) a um ambiente completo de Paper-Trading (`market-engine.ts` com EMA/RSI/volatilidade/regimes e leitura pública Binance, `portfolio.ts` com taxas 0.1%, slippage 0.05%, stop-loss, take-profit e circuit-breaker de drawdown, `paper-trading-adapter.ts` implementando `DomainReadAdapter` + `DomainWriteAdapter` e `orion-trader-runner.ts`).
+- **Cloud Multi-Mundo + Eixo 5 Real (`apps/orion-cloud`):** adicionadas rotas `GET /api/worlds/status` e `POST /api/worlds/paper-trading/run` com persistência em `OrionWorldRun` (incluindo pesos neurais) e contagem real de mundos validados no **Eixo 5 (Transferência Multi-Ambiente)** do IMC v3.
