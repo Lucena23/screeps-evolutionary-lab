@@ -1,6 +1,6 @@
 # CHECKLIST — Plano de Execução e Estado Real
 
-**Data:** 22/12/2026 · **Versão:** 0.9.0
+**Data:** 24/12/2026 · **Versão:** 1.6.0
 
 ## Fase 0 — Fundação de Ambiente (Concluída)
 - [x] **F0.1** Pesquisa científica inicial e definição de persistência (`ADR-001`: PostgreSQL + Docker + Prisma 7).
@@ -51,4 +51,19 @@
 - [x] **F7.2 (Fase 2 — `v0.9.0`)** **Motor de Surpresa Epistêmica + Grafo de Conhecimento (`OrionQuestion`, `OrionKnowledgeNode`, `OrionJournalEntry`) + Bot Telegram:** auto-questionamento emergente por surpresa estatística e ativos ociosos (`linkEnergyTotal`), consulta prévia à memória interna (\$0), estimativa de custo e aprovação via botões inline no Telegram ou Painel Web.
 - [x] **F7.3 (Fase 3 — `v0.10.0`)** **Pulmão Autônomo 24/7 + Redesign ORION Mission Control + Cérebro Neural SVG + Sistema de Login:** Daemon 60s independente de navegador com alertas críticos no Telegram, Cérebro SVG reagindo em tempo real ao IMC/conhecimento/combate, autenticação `scrypt` + HMAC cookie `HttpOnly` e Webhook Telegram pronto para Cloudflare.
 - [x] **F7.4 (Fase 4 — `v1.0.0`)** **Deploy 100% Nuvem Gratuita (`Cloudflare Workers + Static Assets + Neon PostgreSQL`) + IMC v2 Científico + Prova de ROI Cognitivo + Kill Switch:** migração integral via `pg_dump` → Neon (AWS São Paulo), subdomínio próprio `https://orion.joannderson.com.br` com HTTPS, Cron Trigger 60s 24/7, Webhook Telegram (`/pausar`, `/retomar`, `/status`) e ciclo `STORED → APPLIED → VALIDATED`.
-- [ ] **F6.5** **Ponte evolutiva para o AKSURIM ORION (Projeto 2.0):** conectar o núcleo cognitivo agnóstico do ORION em modo read-only sobre os dados reais de `W3S57` no PostgreSQL (`screeps_world_dev`).
+
+## Fase 8 — Curto Prazo: Rigor Científico, Memória Vetorial e Consciência Única
+- [x] **F8.1 — IMC v3 Global e Validador Estatístico de ROI:** tornar o IMC único e global do ORION (agregando todas as salas/ambientes sem zerar ao alternar sala) e endurecer a prova de ROI (`>= 25` snapshots / `>= 90 min`, ganho real com penalidade de falha e pontuação gradual sem inflação).
+- [x] **F8.2 — Experimentos A/B com Auto-Reversão no Tipo A:** todo ajuste autônomo Tipo A entra como experimento temporário auditado (`OrionExperiment`); se os KPIs piorarem após 30+ min, o ORION reverte automaticamente e registra autocrítica (`AUTO_REVERT_TYPE_A`).
+- [x] **F8.3 — Memória Vetorial Real (`pgvector` no Neon):** extensão `vector` ativada no Neon (`embedding vector(64)` em `OrionKnowledgeNode`), vetorizador semântico 64d + busca nativa por distância de cosseno (`<=>`) antes de gastar com LLM.
+- [x] **F8.4 — Sensores Causais Ricos + Correlação Multi-Variável ("World Model"):** `constructionSites` e `creepCounts` por papel no snapshot + `analyzeCausalSignals` cruzando energia, combate, população e obras simultaneamente.
+- [x] **F8.5 — Fonte Única (`apps/orion-cloud`) + Suíte `Vitest`:** núcleo matemático extraído em `cognitive-math.ts` com suíte automatizada `Vitest` validando IMC v3, ROI, vetor semântico e World Model.
+
+## Fase 9 — Médio Prazo: Núcleo Cognitivo Agnóstico e Evolução Própria (sem LLM)
+- [x] **F9.1 — Extração do Núcleo Puro (`packages/orion-core`):** isolar 100% o cérebro do ORION (zero referência a Screeps/RCL/Creep) atrás de contratos `DomainReadAdapter` / `DomainWriteAdapter` e `PolicyParameterSpec`.
+- [x] **F9.2 — Motor de Evolução Contínua de Políticas:** algoritmo de Welford (`welford.ts`) + `PolicyEvolver` (`policy-evolver.ts`) com mutação controlada em faixas seguras e comparação A/B científica estratificada (`INSUFFICIENT_DATA | PROMOTE | HOLD | ROLLBACK`) a custo `$0`.
+- [x] **F9.3 — Destilação de Conhecimento (LLM → Regras/Pesos Próprios):** `KnowledgeDistiller` (`knowledge-distiller.ts`) executando regras destiladas multi-domínio localmente a custo `$0` com atualização adaptativa de confiança.
+
+## Fase 10 — Longo Prazo: Multi-Mundo (Mundo #2: Paper-Trading) e "Neurônios" Próprios
+- [x] **F10.1 — Adaptador do Mundo #2 (`adapters/paper-trading`):** conectar o mesmo `packages/orion-core` (com zero código de Screeps) a um ambiente frenético de **Paper-Trading** (dados reais de mercado, gestão de risco, drawdown e execução simulada), destravando de verdade o **Eixo 5 (Transferência Multi-Ambiente)** do IMC.
+- [x] **F10.2 — Modelo Próprio Leve (Rede Neural / LoRA):** treinar um modelo próprio a partir do histórico auditado multi-ambiente (`Decision` + `Experience` + `Knowledge VALIDATED`), tornando o ORION independente de LLMs externas para decisões táticas e estratégicas.

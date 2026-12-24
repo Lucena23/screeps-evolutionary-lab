@@ -80,6 +80,8 @@ export interface ColonyInfrastructureSummary {
   readonly storageEnergy: number;
   readonly staticMiningActive: boolean;
   readonly remoteRooms: RemoteRoomSummary[];
+  readonly constructionSites?: number;
+  readonly creepCounts?: Partial<Record<CreepRole, number>>;
 }
 
 export interface ColonySnapshotPayload {

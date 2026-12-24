@@ -30,6 +30,30 @@ export function runPioneerRole(
     return;
   }
 
+  // Modo Evasivo (Insight validado do ORION): foge de invasor armado se a sala ainda não tem Torre
+  const hostiles = creep.room.find(FIND_HOSTILE_CREEPS);
+  if (hostiles.length > 0) {
+    const hasTower =
+      creep.room.find(FIND_MY_STRUCTURES, {
+        filter: (s) => s.structureType === STRUCTURE_TOWER,
+      }).length > 0;
+    if (!hasTower) {
+      const threat = creep.pos.findClosestByRange(hostiles);
+      if (threat && creep.pos.getRangeTo(threat.pos) <= 6) {
+        const fleeX = Math.max(
+          2,
+          Math.min(47, creep.pos.x + (creep.pos.x - threat.pos.x)),
+        );
+        const fleeY = Math.max(
+          2,
+          Math.min(47, creep.pos.y + (creep.pos.y - threat.pos.y)),
+        );
+        creep.moveTo(fleeX, fleeY, { reusePath: 1 });
+        return;
+      }
+    }
+  }
+
   const working = updateWorkingState(creep);
   if (!working) {
     acquireEnergy(creep, reusePath);
