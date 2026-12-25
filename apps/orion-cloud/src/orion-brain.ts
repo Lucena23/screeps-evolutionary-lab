@@ -1138,7 +1138,9 @@ export async function buildOverviewCloud(
     orionKnowledge,
     orionJournal,
     finOpsAgg,
-    evalExperiences,
+    expGlobalAgg,
+    versionScorecardsAgg,
+    evalExperiencesDesc,
     totalsRow,
   ] = await Promise.all([
     colonyId
@@ -1176,7 +1178,9 @@ export async function buildOverviewCloud(
       LIMIT 40
     `,
     sql`
-      SELECT n.*, q."colonyId" AS "sourceColonyId", q."roiStatus" AS "sourceRoiStatus", c."room" AS "roomName"
+      SELECT n."id", n."topicKey", n."domain", n."title", n."summary", n."actionableRules",
+             n."sourceQuestionId", n."timesReferenced", n."createdAt", n."updatedAt",
+             q."colonyId" AS "sourceColonyId", q."roiStatus" AS "sourceRoiStatus", c."room" AS "roomName"
       FROM "OrionKnowledgeNode" n
       LEFT JOIN "OrionQuestion" q ON q."id" = n."sourceQuestionId"
       LEFT JOIN "Colony" c ON c."id" = q."colonyId"
@@ -1194,14 +1198,68 @@ export async function buildOverviewCloud(
       FROM "AiAnalysis"
     `,
     sql`
-      SELECT e."reward", e."actualOutcome", d."tick", d."contextKey", d."actionKey",
-             d."wasExploratory", d."alternatives", pv."version" AS "policyVersion"
+      WITH base AS (
+        SELECT
+          e."reward"::float AS "reward",
+          d."contextKey",
+          d."actionKey",
+          d."wasExploratory",
+          d."tick",
+          LAG(e."reward"::float) OVER (PARTITION BY d."contextKey" ORDER BY d."tick" ASC) AS "prevReward",
+          (
+            SELECT alt->>'actionKey'
+            FROM jsonb_array_elements(COALESCE(d."alternatives", '[]'::jsonb)) AS alt
+            ORDER BY COALESCE((alt->>'utilityScore')::float, 0) DESC
+            LIMIT 1
+          ) AS "bestB1Action",
+          jsonb_array_length(COALESCE(d."alternatives", '[]'::jsonb)) AS "altLen"
+        FROM "Experience" e
+        JOIN "Decision" d ON d."id" = e."decisionId"
+        JOIN "Colony" c ON c."id" = d."colonyId"
+        WHERE c."environment" = 'MMO' AND e."status" = 'EVALUATED'
+      )
+      SELECT
+        COUNT(*)::int AS "evaluatedDecisions",
+        COUNT(*) FILTER (WHERE "reward" > 0)::int AS "positiveCount",
+        COALESCE(AVG("reward") FILTER (WHERE NOT "wasExploratory"), 0)::float AS "exploitativeAvgReward",
+        COALESCE(AVG("reward") FILTER (WHERE "wasExploratory"), 0)::float AS "exploratoryAvgReward",
+        COUNT(DISTINCT "contextKey")::int AS "distinctContexts",
+        COUNT(*) FILTER (
+          WHERE NOT "wasExploratory" AND "altLen" >= 2 AND "bestB1Action" IS NOT NULL AND "bestB1Action" <> "actionKey"
+        )::int AS "l1OverrodeB1Count",
+        COUNT(*) FILTER (WHERE "prevReward" IS NOT NULL AND "prevReward" < 0.25)::int AS "errorEvents",
+        COUNT(*) FILTER (WHERE "prevReward" IS NOT NULL AND "prevReward" < 0.25 AND "reward" > "prevReward" + 0.1)::int AS "recoveredAfterError"
+      FROM base
+    `,
+    sql`
+      SELECT
+        COALESCE(pv."version", '0.2.0') AS "version",
+        COUNT(*)::int AS "evaluatedDecisions",
+        COALESCE(AVG(e."reward"::float), 0)::float AS "avgReward",
+        COALESCE(STDDEV_POP(e."reward"::float), 0)::float AS "rewardStdDev",
+        COALESCE(AVG(COALESCE((e."actualOutcome"->>'deltaControllerProgress')::float, 0) / 100.0), 0)::float AS "avgProgressPerTick",
+        COALESCE(AVG(CASE WHEN COALESCE((e."actualOutcome"->>'hadEmergency')::boolean, false) THEN 1.0 ELSE 0.0 END), 0)::float AS "emergencyRate"
       FROM "Experience" e
       JOIN "Decision" d ON d."id" = e."decisionId"
       JOIN "Colony" c ON c."id" = d."colonyId"
       JOIN "PolicyVersion" pv ON pv."id" = d."policyVersionId"
       WHERE c."environment" = 'MMO' AND e."status" = 'EVALUATED'
-      ORDER BY d."tick" ASC
+      GROUP BY pv."version"
+      ORDER BY COUNT(*) DESC
+      LIMIT 6
+    `,
+    sql`
+      SELECT e."reward"::float AS "reward",
+             COALESCE((e."actualOutcome"->>'deltaControllerProgress')::float, 0) AS "deltaProgress",
+             COALESCE((e."actualOutcome"->>'deltaEnergy')::float, 0) AS "deltaEnergy",
+             COALESCE((e."actualOutcome"->>'hadEmergency')::boolean, false) AS "hadEmergency",
+             d."tick", d."contextKey", d."actionKey", d."wasExploratory"
+      FROM "Experience" e
+      JOIN "Decision" d ON d."id" = e."decisionId"
+      JOIN "Colony" c ON c."id" = d."colonyId"
+      WHERE c."environment" = 'MMO' AND e."status" = 'EVALUATED'
+      ORDER BY d."tick" DESC
+      LIMIT 240
     `,
     sql`
       SELECT
@@ -1286,51 +1344,21 @@ export async function buildOverviewCloud(
           : { active: false, kind: null, room: null, message: "" };
 
   // =========================================================================
-  // IMC v2 CIENTÍFICO (0–1000) — 5 Eixos Honestos (200 pts cada, zero inflação)
+  // IMC v3 CIENTÍFICO (0–1000) — Agregado 100% no PostgreSQL (Worker CPU < 2ms)
   // =========================================================================
-  const exps = evalExperiences as Array<Record<string, unknown>>;
-  const evaluatedDecisions = exps.length;
-  const exploitative = exps.filter((e) => !e.wasExploratory);
-  const exploratory = exps.filter((e) => Boolean(e.wasExploratory));
+  const agg = (expGlobalAgg as Array<Record<string, unknown>>)[0] ?? {};
+  const evaluatedDecisions = Number(agg.evaluatedDecisions ?? 0);
+  const positiveCount = Number(agg.positiveCount ?? 0);
+  const exploitativeAvgReward = Math.round(Number(agg.exploitativeAvgReward ?? 0) * 1000) / 1000;
+  const exploratoryAvgReward = Math.round(Number(agg.exploratoryAvgReward ?? 0) * 1000) / 1000;
+  const l1OverrodeB1Count = Number(agg.l1OverrodeB1Count ?? 0);
+  const errorEvents = Number(agg.errorEvents ?? 0);
+  const recoveredAfterError = Number(agg.recoveredAfterError ?? 0);
+  const distinctContexts = Number(agg.distinctContexts ?? 0);
+
+  const exps = [...(evalExperiencesDesc as Array<Record<string, unknown>>)].reverse();
   const avgOf = (arr: Array<Record<string, unknown>>) =>
     arr.length > 0 ? arr.reduce((s, r) => s + Number(r.reward ?? 0), 0) / arr.length : 0;
-  const exploitativeAvgReward = Math.round(avgOf(exploitative) * 1000) / 1000;
-  const exploratoryAvgReward = Math.round(avgOf(exploratory) * 1000) / 1000;
-  const positiveCount = exps.filter((e) => Number(e.reward ?? 0) > 0).length;
-  const positiveRate = evaluatedDecisions > 0 ? positiveCount / evaluatedDecisions : 0;
-
-  // Contar overrides reais onde L1 superou a utilidade base B1
-  let l1OverrodeB1Count = 0;
-  for (const e of exploitative) {
-    const alts = Array.isArray(e.alternatives)
-      ? (e.alternatives as Array<{ actionKey?: string; utilityScore?: number }>)
-      : [];
-    if (alts.length >= 2) {
-      let bestB1 = alts[0];
-      for (const a of alts) {
-        if (Number(a.utilityScore ?? 0) > Number(bestB1.utilityScore ?? 0)) bestB1 = a;
-      }
-      if (bestB1.actionKey && bestB1.actionKey !== e.actionKey) {
-        l1OverrodeB1Count += 1;
-      }
-    }
-  }
-
-  // Eixo 4: Autocorreção real após erros/quedas no mesmo contexto
-  let errorEvents = 0;
-  let recoveredAfterError = 0;
-  const lastRewardByCtx = new Map<string, number>();
-  for (const e of exps) {
-    const ctx = String(e.contextKey);
-    const rew = Number(e.reward ?? 0);
-    const prev = lastRewardByCtx.get(ctx);
-    if (prev !== undefined && prev < 0.25) {
-      errorEvents += 1;
-      if (rew > prev + 0.1) recoveredAfterError += 1;
-    }
-    lastRewardByCtx.set(ctx, rew);
-  }
-  const selfCorrectionRate = errorEvents > 0 ? recoveredAfterError / errorEvents : 0;
 
   // Eixo 3 (IMC v3 Rigoroso): STORED=0, APPLIED=+3, VALIDATED=+12, ROI_FAILED=-5 (sem saturação artificial!)
   const qRows = orionQuestions as Array<Record<string, unknown>>;
@@ -1339,8 +1367,6 @@ export async function buildOverviewCloud(
   const roiFailedCount = (orionJournal as Array<Record<string, unknown>>).filter(
     (j) => j.kind === "ROI_FAILED",
   ).length;
-
-  const distinctContexts = new Set(exps.map((e) => String(e.contextKey))).size;
 
   // Eixo 5 (Transferência Multi-Ambiente): 1 (Screeps) + mundos adicionais com execuções reais auditadas (ex.: paper-trading)
   let extraValidatedWorlds = 0;
@@ -1385,17 +1411,17 @@ export async function buildOverviewCloud(
   const axisSelfCorrection = imcV3.axes[3].score;
   const axisMultiDomain = imcV3.axes[4].score;
 
-  // Quartis Q1..Q4 reais
+  // Quartis Q1..Q4 reais (sobre janela recente de até 240 decisões avaliadas)
   const quartiles: Array<Record<string, unknown>> = [];
-  if (evaluatedDecisions >= 4) {
-    const chunk = Math.floor(evaluatedDecisions / 4);
+  if (exps.length >= 4) {
+    const chunk = Math.floor(exps.length / 4);
     for (let i = 0; i < 4; i += 1) {
       const slice = i === 3 ? exps.slice(i * chunk) : exps.slice(i * chunk, (i + 1) * chunk);
       const qAvg = avgOf(slice);
       const qProg =
-        slice.reduce((s, r) => s + Number((r.actualOutcome as Record<string, unknown>)?.deltaControllerProgress ?? 0), 0) /
+        slice.reduce((s, r) => s + Number(r.deltaProgress ?? 0), 0) /
         Math.max(1, slice.length);
-      const qEmerg = slice.filter((r) => Boolean((r.actualOutcome as Record<string, unknown>)?.hadEmergency)).length;
+      const qEmerg = slice.filter((r) => Boolean(r.hadEmergency)).length;
       quartiles.push({
         quartile: `Q${i + 1}`,
         samples: slice.length,
@@ -1408,38 +1434,17 @@ export async function buildOverviewCloud(
     }
   }
 
-  // Comparador A/B real por PolicyVersion
-  const byVersion = new Map<string, Array<Record<string, unknown>>>();
-  for (const e of exps) {
-    const v = String(e.policyVersion ?? "0.2.0");
-    if (!byVersion.has(v)) byVersion.set(v, []);
-    byVersion.get(v)!.push(e);
-  }
-  const scorecards = Array.from(byVersion.entries())
-    .map(([version, list]) => {
-      const avg = avgOf(list);
-      const variance =
-        list.reduce((s, r) => s + Math.pow(Number(r.reward ?? 0) - avg, 2), 0) /
-        Math.max(1, list.length);
-      const avgProgPerTick =
-        list.reduce((s, r) => s + Number((r.actualOutcome as Record<string, unknown>)?.deltaControllerProgress ?? 0) / 100, 0) /
-        Math.max(1, list.length);
-      const emergRate =
-        list.filter((r) => Boolean((r.actualOutcome as Record<string, unknown>)?.hadEmergency)).length /
-        Math.max(1, list.length);
-      return {
-        version,
-        evaluatedDecisions: list.length,
-        avgReward: Math.round(avg * 1000) / 1000,
-        rewardStdDev: Math.round(Math.sqrt(variance) * 1000) / 1000,
-        avgProgressPerTick: Math.round(avgProgPerTick * 100) / 100,
-        avgCpu: null,
-        avgEnergyRatio: null,
-        emergencyRate: Math.round(emergRate * 1000) / 1000,
-      };
-    })
-    .sort((a, b) => b.evaluatedDecisions - a.evaluatedDecisions)
-    .slice(0, 6);
+  // Comparador A/B real por PolicyVersion (agregado 100% no PostgreSQL)
+  const scorecards = (versionScorecardsAgg as Array<Record<string, unknown>>).map((row) => ({
+    version: String(row.version ?? "0.2.0"),
+    evaluatedDecisions: Number(row.evaluatedDecisions ?? 0),
+    avgReward: Math.round(Number(row.avgReward ?? 0) * 1000) / 1000,
+    rewardStdDev: Math.round(Number(row.rewardStdDev ?? 0) * 1000) / 1000,
+    avgProgressPerTick: Math.round(Number(row.avgProgressPerTick ?? 0) * 100) / 100,
+    avgCpu: null,
+    avgEnergyRatio: null,
+    emergencyRate: Math.round(Number(row.emergencyRate ?? 0) * 1000) / 1000,
+  }));
 
   // FinOps real (chaves exatas esperadas pelo app.js)
   const finRow = (finOpsAgg as Array<Record<string, unknown>>)[0] ?? {};
@@ -1450,18 +1455,15 @@ export async function buildOverviewCloud(
     monthlyBudgetUsd > 0 ? Math.round((totalCostUsd / monthlyBudgetUsd) * 1000) / 10 : 0;
 
   const sortedByReward = [...exps].sort((a, b) => Number(a.reward) - Number(b.reward));
-  const mapAuditRow = (e: Record<string, unknown>) => {
-    const out = (e.actualOutcome as Record<string, unknown>) ?? {};
-    return {
-      tick: Number(e.tick),
-      contextKey: String(e.contextKey),
-      actionKey: String(e.actionKey),
-      wasExploratory: Boolean(e.wasExploratory),
-      reward: Number(e.reward),
-      deltaProgress: Number(out.deltaControllerProgress ?? 0),
-      deltaEnergy: Number(out.deltaEnergy ?? 0),
-    };
-  };
+  const mapAuditRow = (e: Record<string, unknown>) => ({
+    tick: Number(e.tick),
+    contextKey: String(e.contextKey),
+    actionKey: String(e.actionKey),
+    wasExploratory: Boolean(e.wasExploratory),
+    reward: Number(e.reward),
+    deltaProgress: Number(e.deltaProgress ?? 0),
+    deltaEnergy: Number(e.deltaEnergy ?? 0),
+  });
 
   const formattedDecisions = (decisions as Array<Record<string, unknown>>).map((d) => ({
     ...d,
