@@ -164,3 +164,7 @@ Registro aditivo; não alterar entradas antigas. Correções e novas decisões e
 - **Motor de Mentoria (`apps/orion-cloud/src/orion-brain.ts` + `index.ts`):** criada função `mentorOrionCloud` e rota `POST /api/orion/mentor` permitindo orientar o ORION em linguagem natural (PT-BR). O ORION detecta automaticamente a sala mencionada (ex.: `W4S57`/`W3S57`), cruza a dica do mentor com o Raio-X real e o Grafo (`pgvector`), grava sua autocrítica em `OrionJournalEntry` (`MENTOR_INSIGHT`) e, se detectar lacuna inédita, formula uma pergunta refinada (`MENTOR_GUIDED`) para aprovação.
 - **Telegram (`/mentor <texto>`):** integrado ao webhook de produção para mentoria direta pelo celular.
 - **Painel Web (`apps/lab-server/public/`):** adicionado card **"Mentoria / Orientar ORION (PT-BR)"** no topo da aba *Consciência* com suporte a `Ctrl+Enter` e exibição imediata da autocrítica e resposta.
+
+
+## 1.7.1 — 25/12/2026 — Hotfix HTTP 503 (SQL Pushdown no `/api/overview`)
+- **Otimização de CPU na Edge (`apps/orion-cloud/src/orion-brain.ts`):** movidas as agregações globais de IMC v3 (totais, `positiveCount`, médias, overrides `L1 > B1`, autocorreção `LAG() OVER` e placar A/B `GROUP BY`/`STDDEV_POP`) para o PostgreSQL/Neon; removida a coluna `embedding` (`pgvector`) do `SELECT` do painel e limitada a janela de quartis/auditoria a `240` projeções numéricas enxutas, eliminando o `HTTP 503` por limite de 10 ms de CPU da Cloudflare Workers Free.
