@@ -47,6 +47,7 @@ export function runRemoteDefenderRole(
   const hasHeal = creep.getActiveBodyparts(HEAL) > 0;
 
   if (priorityHostile) {
+    creep.memory.idleSinceTick = undefined;
     remoteMeta.hostileActive = true;
     remoteMeta.lastHostileTick = Game.time;
 
@@ -95,6 +96,7 @@ export function runRemoteDefenderRole(
   // Verifica também Invader Cores ou estruturas hostis na sala remota
   const hostileCore = creep.room.find(FIND_HOSTILE_STRUCTURES)[0];
   if (hostileCore) {
+    creep.memory.idleSinceTick = undefined;
     remoteMeta.hostileActive = true;
     remoteMeta.lastHostileTick = Game.time;
     if (hasRanged) {
@@ -130,7 +132,47 @@ export function runRemoteDefenderRole(
     creep.heal(creep);
   }
 
-  // Patrulha preventiva no centro da sala remota (sempre fora das bordas 0/49)
+  // Marca o início do período sem hostis; após 60 ticks de patrulha limpa, recicla no Spawn
+  // para recuperar energia em vez de deixar um Paladino de 1.400 E ocioso até o TTL acabar.
+  if (creep.memory.idleSinceTick === undefined) {
+    creep.memory.idleSinceTick = Game.time;
+  }
+
+  const idleTicks = Game.time - creep.memory.idleSinceTick;
+  if (idleTicks >= 60) {
+    // Prioriza reciclar no Spawn da própria sala se for controlada por nós (doa energia à colônia irmã)
+    const localSpawn = creep.room.find(FIND_MY_SPAWNS)[0];
+    if (localSpawn) {
+      if (creep.pos.getRangeTo(localSpawn) <= 1) {
+        localSpawn.recycleCreep(creep);
+      } else {
+        creep.moveTo(localSpawn, { reusePath: policy.reusePathTicks });
+      }
+      return;
+    }
+
+    // Se for sala remota sem Spawn próprio, retorna ao Spawn da sala natal
+    const homeRoomName = creep.memory.homeRoom;
+    if (homeRoomName) {
+      if (creep.room.name !== homeRoomName) {
+        creep.moveTo(new RoomPosition(25, 25, homeRoomName), {
+          reusePath: policy.reusePathTicks,
+        });
+        return;
+      }
+      const homeSpawn = creep.room.find(FIND_MY_SPAWNS)[0];
+      if (homeSpawn) {
+        if (creep.pos.getRangeTo(homeSpawn) <= 1) {
+          homeSpawn.recycleCreep(creep);
+        } else {
+          creep.moveTo(homeSpawn, { reusePath: policy.reusePathTicks });
+        }
+        return;
+      }
+    }
+  }
+
+  // Patrulha preventiva no centro da sala alvo durante a janela de segurança (60 ticks)
   const center = new RoomPosition(25, 25, targetRoom);
   if (
     creep.pos.x === 0 ||

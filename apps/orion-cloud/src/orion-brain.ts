@@ -35,6 +35,60 @@ function genId(prefix: string): string {
   return `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
 }
 
+/**
+ * Busca semântica unificada (pgvector no Neon + fallback cosseno em memória).
+ * Calibração v1.6.1:
+ * - Mesmo domínio/categoria (ex.: COMBAT_DEFENSE): corte >= 0.62 para evitar re-perguntas sobre o mesmo tema.
+ * - Domínios distintos: corte >= 0.72 para evitar falsos positivos entre assuntos diferentes.
+ */
+async function findSimilarKnowledgeNodeCloud(
+  sql: SqlClient,
+  questionText: string,
+  category: string,
+  fallbackNodes?: Array<{ id: string; domain?: string; title: string; summary: string }>,
+): Promise<{ id: string; title: string; sim: number } | null> {
+  const qVec = computeSemanticVector64(questionText);
+  const qVecLit = toPgVectorLiteral(qVec);
+
+  try {
+    const vecMatches = (await sql`
+      SELECT "id", "domain", "title", (1 - ("embedding" <=> ${qVecLit}::vector))::float AS "sim"
+      FROM "OrionKnowledgeNode"
+      WHERE "embedding" IS NOT NULL
+      ORDER BY "embedding" <=> ${qVecLit}::vector ASC
+      LIMIT 3
+    `) as Array<{ id: string; domain: string; title: string; sim: number }>;
+
+    for (const m of vecMatches) {
+      const sim = Number(m.sim);
+      const threshold = m.domain === category ? 0.62 : 0.72;
+      if (sim >= threshold) {
+        return { id: m.id, title: m.title, sim };
+      }
+    }
+    return null;
+  } catch {
+    const nodes =
+      fallbackNodes ??
+      ((await sql`
+        SELECT "id", "domain", "title", "summary"
+        FROM "OrionKnowledgeNode"
+        ORDER BY "updatedAt" DESC
+        LIMIT 40
+      `) as Array<{ id: string; domain: string; title: string; summary: string }>);
+
+    for (const node of nodes) {
+      const nodeVec = computeSemanticVector64(`${node.title} ${node.summary}`);
+      const sim = cosineSimilarity(qVec, nodeVec);
+      const threshold = node.domain === category ? 0.62 : 0.72;
+      if (sim >= threshold) {
+        return { id: node.id, title: node.title, sim };
+      }
+    }
+    return null;
+  }
+}
+
 function estimateCostUsd(inputTokens: number, outputTokens: number): number {
   return (
     (inputTokens / 1_000_000) * DEEPSEEK_INPUT_PER_M +
@@ -318,49 +372,25 @@ export async function runAuthenticCuriosityReflectionCloud(
   }
 
   // Pesquisa Vetorial Real (pgvector no Neon com fallback cosseno em memória) ANTES de abrir nova dúvida!
-  const qVec = computeSemanticVector64(questionText);
-  const qVecLit = toPgVectorLiteral(qVec);
-  try {
-    const vecMatches = (await sql`
-      SELECT "id", "title", (1 - ("embedding" <=> ${qVecLit}::vector))::float AS "sim"
-      FROM "OrionKnowledgeNode"
-      WHERE "embedding" IS NOT NULL
-      ORDER BY "embedding" <=> ${qVecLit}::vector ASC
-      LIMIT 1
-    `) as Array<{ id: string; title: string; sim: number }>;
-    if (vecMatches.length > 0 && Number(vecMatches[0].sim) >= 0.72) {
-      await sql`
-        UPDATE "OrionKnowledgeNode"
-        SET "timesReferenced" = "timesReferenced" + 1, "updatedAt" = ${now}::timestamptz
-        WHERE "id" = ${vecMatches[0].id}
-      `;
-      return {
-        status: "RESOLVED_BY_MEMORY",
-        question: questionText,
-        matchedNodeTitle: vecMatches[0].title,
-        dailySpentUsd: dailySpentUsd + reflectionCost,
-        dailyBudgetUsd,
-      };
-    }
-  } catch {
-    // Fallback em memória caso pgvector ainda não esteja habilitado
-    for (const node of knowledgeNodes) {
-      const nodeVec = computeSemanticVector64(`${node.title} ${node.summary}`);
-      if (cosineSimilarity(qVec, nodeVec) >= 0.72) {
-        await sql`
-          UPDATE "OrionKnowledgeNode"
-          SET "timesReferenced" = "timesReferenced" + 1, "updatedAt" = ${now}::timestamptz
-          WHERE "id" = ${node.id}
-        `;
-        return {
-          status: "RESOLVED_BY_MEMORY",
-          question: questionText,
-          matchedNodeTitle: node.title,
-          dailySpentUsd: dailySpentUsd + reflectionCost,
-          dailyBudgetUsd,
-        };
-      }
-    }
+  const matchedNode = await findSimilarKnowledgeNodeCloud(
+    sql,
+    questionText,
+    "AUTHENTIC_CURIOSITY",
+    knowledgeNodes,
+  );
+  if (matchedNode) {
+    await sql`
+      UPDATE "OrionKnowledgeNode"
+      SET "timesReferenced" = "timesReferenced" + 1, "updatedAt" = ${now}::timestamptz
+      WHERE "id" = ${matchedNode.id}
+    `;
+    return {
+      status: "RESOLVED_BY_MEMORY",
+      question: questionText,
+      matchedNodeTitle: matchedNode.title,
+      dailySpentUsd: dailySpentUsd + reflectionCost,
+      dailyBudgetUsd,
+    };
   }
 
   const slug =
@@ -531,9 +561,8 @@ export async function scanCuriosityCloud(
   }> = [];
 
   if (underActiveAttack && towers === 0) {
-    const attackBucket = Math.floor(latest.tick / 1500);
     candidates.push({
-      topicKey: `combat_defense_no_tower_rcl${latest.rcl}_${attackBucket}`,
+      topicKey: `combat_defense_no_tower_rcl${latest.rcl}`,
       category: "COMBAT_DEFENSE",
       question: `Esta sala (RCL ${latest.rcl}, 0 Torres, ${latest.creepCount} creeps) está sob ataque contínuo de Invader. Como defender eficientemente uma colônia sem Torre usando apoio da sala irmã mais avançada e evitar perda de energia em defenders fracos?`,
       surpriseReason: `Ataque contínuo detectado (${Number(recentHostiles[0]?.c ?? 1)} alertas HOSTILE_DETECTED) em sala sem Torre (tick ${latest.tick}).`,
@@ -559,14 +588,15 @@ export async function scanCuriosityCloud(
       snaps.slice(0, 5).reduce((s, r) => s + r.energyAvailable / Math.max(1, r.energyCapacity), 0) / 5;
     const prevAvg =
       snaps.slice(5, 10).reduce((s, r) => s + r.energyAvailable / Math.max(1, r.energyCapacity), 0) / 5;
-    if (prevAvg >= 0.65 && prevAvg - recentAvg >= 0.3) {
+    // Só dispara anomalia em crise real (energia média caiu abaixo de 30% com queda severa >= 45%),
+    // evitando falsos positivos quando o Spawn apenas fabrica um creep grande (100% -> 65%).
+    if (prevAvg >= 0.7 && recentAvg < 0.3 && prevAvg - recentAvg >= 0.45) {
       const dropPct = Math.round((prevAvg - recentAvg) * 100);
-      const bucketKey = Math.floor(latest.tick / 2000);
       candidates.push({
-        topicKey: `energy_drop_rcl${latest.rcl}_${bucketKey}`,
+        topicKey: `energy_drop_rcl${latest.rcl}`,
         category: "STATISTICAL_ANOMALY",
-        question: `A energia média da sala no RCL ${latest.rcl} caiu ${dropPct}% de repente (${Math.round(prevAvg * 100)}% -> ${Math.round(recentAvg * 100)}%) com ${latest.creepCount} creeps vivos. Qual gargalo operacional explica essa queda e qual ação preventiva devo validar?`,
-        surpriseReason: `Desvio estatístico de -${dropPct}% na energia média recente (ticks ${snaps[9].tick}..${latest.tick}).`,
+        question: `A energia média da sala no RCL ${latest.rcl} entrou em crise real (-${dropPct}%, de ${Math.round(prevAvg * 100)}% para ${Math.round(recentAvg * 100)}%) com ${latest.creepCount} creeps vivos. Qual gargalo operacional explica esse colapso e qual ação preventiva devo validar?`,
+        surpriseReason: `Queda severa de -${dropPct}% levando a energia média abaixo de 30% (ticks ${snaps[9].tick}..${latest.tick}).`,
         estIn: 1450,
         estOut: 480,
       });
@@ -600,6 +630,17 @@ export async function scanCuriosityCloud(
       LIMIT 1
     `) as Array<{ id: string }>;
     if (known.length > 0) continue;
+
+    // Pesquisa Vetorial Real (pgvector) também no scan de curiosidade para evitar duplicar conhecimento já aprendido!
+    const semanticMatch = await findSimilarKnowledgeNodeCloud(sql, c.question, c.category);
+    if (semanticMatch) {
+      await sql`
+        UPDATE "OrionKnowledgeNode"
+        SET "timesReferenced" = "timesReferenced" + 1, "updatedAt" = ${now}::timestamptz
+        WHERE "id" = ${semanticMatch.id}
+      `;
+      continue;
+    }
 
     const qId = genId("oq");
     const estCost = estimateCostUsd(c.estIn, c.estOut);

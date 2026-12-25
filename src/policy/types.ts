@@ -195,6 +195,7 @@ declare global {
     homeRoom?: string;
     sourceId?: Id<Source>;
     targetRoom?: string;
+    idleSinceTick?: number;
   }
 
   interface Memory {
