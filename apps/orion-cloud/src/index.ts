@@ -18,6 +18,7 @@ import {
   getWorldRunsCloud,
   handleTelegramWebhookCloud,
   markQuestionAppliedCloud,
+  mentorOrionCloud,
   purgePendingQuestionsSilentCloud,
   runAuthenticCuriosityReflectionCloud,
   runPaperTradingWorldCloud,
@@ -239,6 +240,18 @@ export default {
         const purged = await purgePendingQuestionsSilentCloud(sql);
         const overview = await buildOverviewCloud(sql, env);
         return jsonResponse({ ok: true, purged, overview });
+      }
+
+      if (method === "POST" && pathname === "/api/orion/mentor") {
+        const body = await readJson(request);
+        const message = typeof body.message === "string" ? body.message.trim() : "";
+        const colonyId = typeof body.colonyId === "string" ? body.colonyId.trim() : undefined;
+        if (!message) {
+          return jsonResponse({ ok: false, error: "Digite uma orientação para o ORION." }, 400);
+        }
+        const result = await mentorOrionCloud(sql, env, colonyId, message, "WEB");
+        const overview = await buildOverviewCloud(sql, env, colonyId);
+        return jsonResponse({ ok: true, result, overview });
       }
 
       if (method === "GET" && pathname === "/api/worlds/status") {

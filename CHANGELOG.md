@@ -158,3 +158,9 @@ Registro aditivo; não alterar entradas antigas. Correções e novas decisões e
 ## 1.6.1 — 25/12/2026 — Deduplicação Vetorial Unificada + Reciclagem Pós-Combate
 - **Deduplicação Vetorial Unificada (`apps/orion-cloud/src/orion-brain.ts`):** `scanCuriosityCloud` agora consulta o `pgvector` antes de criar novas dúvidas (via `findSimilarKnowledgeNodeCloud` com corte calibrado `0.62` para mesma categoria e `0.72` entre categorias), incrementando `timesReferenced` ($0) quando já existe conhecimento consolidado. Removido o sufixo rotativo de ticks em `combat_defense_no_tower_rcl*`.
 - **Reciclagem Pós-Combate (`src/roles/remote-defender.ts`):** após 60 ticks sem hostis na sala alvo, o Paladino `remoteDefender` se recicla automaticamente no Spawn mais próximo (priorizando o Spawn da sala irmã se for controlada por nós, ou retornando ao Spawn da sala natal) para recuperar energia.
+
+
+## 1.7.0 — 25/12/2026 — Console de Mentoria em PT-BR (Web + Telegram `/mentor`)
+- **Motor de Mentoria (`apps/orion-cloud/src/orion-brain.ts` + `index.ts`):** criada função `mentorOrionCloud` e rota `POST /api/orion/mentor` permitindo orientar o ORION em linguagem natural (PT-BR). O ORION detecta automaticamente a sala mencionada (ex.: `W4S57`/`W3S57`), cruza a dica do mentor com o Raio-X real e o Grafo (`pgvector`), grava sua autocrítica em `OrionJournalEntry` (`MENTOR_INSIGHT`) e, se detectar lacuna inédita, formula uma pergunta refinada (`MENTOR_GUIDED`) para aprovação.
+- **Telegram (`/mentor <texto>`):** integrado ao webhook de produção para mentoria direta pelo celular.
+- **Painel Web (`apps/lab-server/public/`):** adicionado card **"Mentoria / Orientar ORION (PT-BR)"** no topo da aba *Consciência* com suporte a `Ctrl+Enter` e exibição imediata da autocrítica e resposta.

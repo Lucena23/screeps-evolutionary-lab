@@ -1021,9 +1021,41 @@ export async function handleTelegramWebhookCloud(
       const enabled = await getScreepsLinkEnabled(sql);
       await telegramApi(cfg.token, "sendMessage", {
         chat_id: cfg.chatId,
-        text: `🧠 *AKSURIM ORION*\nVínculo Screeps: *${enabled ? "ATIVO (60s)" : "PAUSADO"}*\nPainel: https://orion.joannderson.com.br`,
+        text: `🧠 *AKSURIM ORION*\nVínculo Screeps: *${enabled ? "ATIVO (60s)" : "PAUSADO"}*\nMentoria: envie \`/mentor <sua orientação>\`\nPainel: https://orion.joannderson.com.br`,
         parse_mode: "Markdown",
       });
+      return true;
+    }
+    if (cmd.startsWith("/mentor")) {
+      const rawText = upd.message.text.trim();
+      const mentorText = rawText.replace(/^\/mentor(@\S+)?\s*/i, "").trim();
+      if (!mentorText) {
+        await telegramApi(cfg.token, "sendMessage", {
+          chat_id: cfg.chatId,
+          text: "🧭 *Mentoria ORION:* envie `/mentor <sua orientação em PT-BR>`.\nExemplo: `/mentor Na W4S57 já estamos no RCL 3, avalie prioridades de Torre e Ramparts.`",
+          parse_mode: "Markdown",
+        });
+        return true;
+      }
+      try {
+        const res = await mentorOrionCloud(sql, env, undefined, mentorText, "TELEGRAM");
+        const extra = res.createdQuestionId
+          ? `\n\n❓ *Nova dúvida refinada aberta para aprovação* (sala ${res.targetRoom}).`
+          : res.reusedNodeTitle
+            ? `\n\n🧠 *Memória reaproveitada ($0):* ${res.reusedNodeTitle}`
+            : "";
+        await telegramApi(cfg.token, "sendMessage", {
+          chat_id: cfg.chatId,
+          text: `🧭 *ORION recebeu sua mentoria (${res.targetRoom}):*\n\n*Autocrítica:* ${res.selfCritique}\n\n*Resposta:* ${res.orionReply}${extra}\n\n💵 Custo: $${res.actualCostUsd.toFixed(5)}`,
+          parse_mode: "Markdown",
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        await telegramApi(cfg.token, "sendMessage", {
+          chat_id: cfg.chatId,
+          text: `⚠️ Falha na mentoria: ${msg.slice(0, 220)}`,
+        });
+      }
       return true;
     }
     return false;
@@ -1911,6 +1943,243 @@ export async function evaluateActiveExperimentsCloud(
   }
 
   return { checked, reverted, confirmed };
+}
+
+/**
+ * Mentoria interativa em PT-BR (Web ou Telegram `/mentor <texto>`):
+ * Permite ao operador/mentor redirecionar o raciocínio do ORION sem editar código.
+ * O ORION cruza a orientação com o estado real das salas + Grafo (pgvector),
+ * registra autocrítica no Diário e, se detectar lacuna inédita, formula 1 pergunta refinada.
+ */
+export async function mentorOrionCloud(
+  sql: SqlClient,
+  env: OrionCloudEnv,
+  requestedColonyId: string | undefined,
+  mentorMessage: string,
+  source: "WEB" | "TELEGRAM",
+): Promise<{
+  targetRoom: string;
+  selfCritique: string;
+  orionReply: string;
+  createdQuestionId: string | null;
+  refinedQuestion: string | null;
+  reusedNodeTitle: string | null;
+  actualCostUsd: number;
+}> {
+  const cleanMessage = mentorMessage.trim().slice(0, 800);
+  if (cleanMessage.length < 4) {
+    throw new Error("Digite uma orientação com pelo menos 4 caracteres.");
+  }
+
+  const apiKey = env.DEEPSEEK_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error("DEEPSEEK_API_KEY não configurada nos Secrets da Cloudflare.");
+  }
+
+  // Descobre a colônia alvo: se o mentor citou uma sala (ex.: W4S57, W3S57), prioriza ela!
+  const colonies = (await sql`
+    SELECT "id", "room", "shard" FROM "Colony" WHERE "environment" = 'MMO' ORDER BY "updatedAt" DESC
+  `) as Array<{ id: string; room: string; shard: string }>;
+  if (colonies.length === 0) {
+    throw new Error("Nenhuma colônia MMO sincronizada no banco.");
+  }
+
+  const roomMention = cleanMessage.toUpperCase().match(/\b[EW]\d+[NS]\d+\b/)?.[0];
+  const targetColony =
+    (roomMention ? colonies.find((c) => c.room.toUpperCase() === roomMention) : undefined) ??
+    (requestedColonyId ? colonies.find((c) => c.id === requestedColonyId) : undefined) ??
+    colonies[0];
+
+  const [snaps, knowledgeNodes, recentEvents] = (await Promise.all([
+    sql`
+      SELECT "tick", "rcl", "energyAvailable", "energyCapacity", "creepCount", "cpuUsed", "infrastructure"
+      FROM "ColonySnapshot"
+      WHERE "colonyId" = ${targetColony.id}
+      ORDER BY "tick" DESC
+      LIMIT 3
+    `,
+    sql`
+      SELECT "id", "topicKey", "domain", "title", "summary"
+      FROM "OrionKnowledgeNode"
+      ORDER BY "updatedAt" DESC
+      LIMIT 30
+    `,
+    sql`
+      SELECT "kind", "tick", "payload"
+      FROM "TelemetryEvent"
+      WHERE "colonyId" = ${targetColony.id}
+      ORDER BY "tick" DESC
+      LIMIT 10
+    `,
+  ])) as [
+    Array<Record<string, unknown>>,
+    Array<{ id: string; topicKey: string; domain: string; title: string; summary: string }>,
+    Array<Record<string, unknown>>,
+  ];
+
+  const xray = {
+    targetRoom: targetColony.room,
+    allOwnedRooms: colonies.map((c) => c.room),
+    latestSnapshot: snaps[0] ?? null,
+    recentEventKinds: Array.from(new Set(recentEvents.map((e) => String(e.kind)))),
+    knownTopics: knowledgeNodes.map((n) => `${n.domain}/${n.topicKey}: ${n.title}`),
+  };
+
+  const baseUrl = (env.DEEPSEEK_BASE_URL || "https://api.deepseek.com").replace(/\/+$/, "");
+  const model = env.DEEPSEEK_MODEL || "deepseek-chat";
+
+  const resp = await fetch(`${baseUrl}/chat/completions`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.45,
+      max_tokens: 420,
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content: [
+            "Você é o AKSURIM ORION (IA evolutiva em aprendizado no Screeps: World) conversando com seu mentor humano (Joannderson Lucena).",
+            "Seu mentor acabou de te enviar uma orientação ou correção de rota em PT-BR.",
+            "Analise a orientação dele cruzando com o Raio-X real da sala e com seus knownTopics.",
+            "Seja honesto, técnico e objetivo (zero bajulação).",
+            "Se a orientação revelar uma lacuna técnica REAL que ainda NÃO está em knownTopics, marque shouldAskOracle=true e formule UMA pergunta estratégica precisa em refinedQuestion.",
+            "Se for apenas correção de foco/alinhamento ou se o assunto já estiver em knownTopics, marque shouldAskOracle=false.",
+            'Responda em JSON estrito em PT-BR: {"selfCritique":"o que eu estava deixando passar ou interpretando errado","orionReply":"resposta objetiva ao mentor com meu próximo foco","shouldAskOracle":false,"refinedQuestion":"","topicKey":"slug_curto","surpriseReason":"motivo objetivo"}',
+          ].join("\n"),
+        },
+        {
+          role: "user",
+          content: `Orientação do mentor (${source}): "${cleanMessage}"\n\nRaio-X real da sala ${targetColony.room}:\n${JSON.stringify(xray)}`,
+        },
+      ],
+    }),
+  });
+
+  if (!resp.ok) {
+    throw new Error(`DeepSeek mentoria HTTP ${resp.status}`);
+  }
+
+  const data = (await resp.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  };
+  const inTok = data.usage?.prompt_tokens ?? 0;
+  const outTok = data.usage?.completion_tokens ?? 0;
+  const actualCost = estimateCostUsd(inTok, outTok);
+  const now = new Date().toISOString();
+
+  let parsed: {
+    selfCritique?: string;
+    orionReply?: string;
+    shouldAskOracle?: boolean;
+    refinedQuestion?: string;
+    topicKey?: string;
+    surpriseReason?: string;
+  } = {};
+  try {
+    parsed = JSON.parse(data.choices?.[0]?.message?.content ?? "{}");
+  } catch {
+    parsed = {
+      selfCritique: "Recebi a orientação do mentor e estou recalibrando minha atenção.",
+      orionReply: "Orientação registrada para a sala " + targetColony.room + ".",
+      shouldAskOracle: false,
+    };
+  }
+
+  const selfCritique = (parsed.selfCritique || "Recalibrando foco conforme orientação do mentor.").trim();
+  const orionReply = (parsed.orionReply || "Orientação absorvida.").trim();
+
+  // Contabiliza custo real no FinOps
+  await sql`
+    INSERT INTO "AiAnalysis" (
+      "id", "colonyId", "provider", "model", "promptSummary", "status", "diagnosis",
+      "proposals", "inputTokens", "outputTokens", "estimatedCostUsd", "createdAt"
+    )
+    VALUES (
+      ${genId("ai")}, ${targetColony.id}, 'deepseek', ${model},
+      ${`[Mentoria ${source}] ${cleanMessage.slice(0, 180)}`}, 'COMPLETED',
+      ${`Autocrítica: ${selfCritique} | Resposta: ${orionReply}`},
+      '[]'::jsonb, ${inTok}, ${outTok}, ${actualCost}, ${now}::timestamptz
+    )
+  `;
+
+  // Grava no Diário de Consciência & Autocrítica
+  await sql`
+    INSERT INTO "OrionJournalEntry" ("id", "colonyId", "kind", "title", "content", "metrics", "createdAt")
+    VALUES (
+      ${genId("jrn")}, ${targetColony.id}, 'MENTOR_INSIGHT',
+      ${`Mentoria (${targetColony.room} · ${source})`},
+      ${`Mentor: "${cleanMessage}"\nAutocrítica ORION: ${selfCritique}\nDirecionamento: ${orionReply}`},
+      ${JSON.stringify({ source, actualCostUsd: actualCost })}::jsonb,
+      ${now}::timestamptz
+    )
+  `;
+
+  let createdQuestionId: string | null = null;
+  let refinedQuestion: string | null = null;
+  let reusedNodeTitle: string | null = null;
+
+  if (parsed.shouldAskOracle && parsed.refinedQuestion?.trim()) {
+    const qText = parsed.refinedQuestion.trim();
+    refinedQuestion = qText;
+
+    // Consulta pgvector antes de abrir nova dúvida paga
+    const matched = await findSimilarKnowledgeNodeCloud(sql, qText, "MENTOR_GUIDED", knowledgeNodes);
+    if (matched) {
+      reusedNodeTitle = matched.title;
+      await sql`
+        UPDATE "OrionKnowledgeNode"
+        SET "timesReferenced" = "timesReferenced" + 1, "updatedAt" = ${now}::timestamptz
+        WHERE "id" = ${matched.id}
+      `;
+    } else {
+      const slug = (parsed.topicKey || "mentor_q")
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, "_")
+        .slice(0, 42);
+      const topicKey = `mentor_${slug}_${Date.now().toString().slice(-4)}`;
+      const qId = genId("oq");
+      const estCost = estimateCostUsd(1450, 500);
+      const reason =
+        parsed.surpriseReason?.trim() ||
+        `Pergunta refinada pelo ORION após mentoria em ${targetColony.room}.`;
+
+      await sql`
+        INSERT INTO "OrionQuestion" (
+          "id", "colonyId", "topicKey", "category", "question", "surpriseReason",
+          "estimatedInputTokens", "estimatedOutputTokens", "estimatedCostUsd",
+          "status", "createdAt", "updatedAt"
+        )
+        VALUES (
+          ${qId}, ${targetColony.id}, ${topicKey}, 'MENTOR_GUIDED', ${qText}, ${reason},
+          1450, 500, ${estCost}, 'PENDING', ${now}::timestamptz, ${now}::timestamptz
+        )
+      `;
+      createdQuestionId = qId;
+      await sendOrionQuestionTelegramCloud(sql, env, {
+        id: qId,
+        category: "MENTOR_GUIDED",
+        question: qText,
+        surpriseReason: reason,
+        estimatedCostUsd: estCost,
+      }).catch(() => false);
+    }
+  }
+
+  return {
+    targetRoom: targetColony.room,
+    selfCritique,
+    orionReply,
+    createdQuestionId,
+    refinedQuestion,
+    reusedNodeTitle,
+    actualCostUsd: actualCost,
+  };
 }
 
 /**
