@@ -1566,6 +1566,70 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     });
   }
+async function sendOrionMentorship() {
+  const input = $("orion-mentor-input");
+  const btn = $("btn-orion-mentor");
+  const box = $("orion-mentor-response");
+  if (!input || !btn || !box) return;
+  const message = input.value.trim();
+  if (message.length < 4) {
+    showBanner("Digite uma orientação com pelo menos 4 caracteres.", "err");
+    return;
+  }
+  btn.disabled = true;
+  const prevText = btn.textContent;
+  btn.textContent = "Pensando...";
+  try {
+    const res = await fetch("/api/orion/mentor", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message,
+        colonyId: state.selectedColonyId || undefined,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    const r = data.result;
+    let footer = `<span class="meta">Sala alvo: <b>${escapeHtml(r.targetRoom)}</b> · Custo real: $${Number(r.actualCostUsd || 0).toFixed(5)}</span>`;
+    if (r.createdQuestionId && r.refinedQuestion) {
+      footer += `<div style="margin-top:4px;color:#fbbf24">❓ <b>Nova dúvida refinada aberta para aprovação:</b> ${escapeHtml(r.refinedQuestion)}</div>`;
+    } else if (r.reusedNodeTitle) {
+      footer += `<div style="margin-top:4px;color:#4ade80">🧠 <b>Memória reaproveitada ($0):</b> ${escapeHtml(r.reusedNodeTitle)}</div>`;
+    }
+    box.innerHTML = `
+      <span class="mentor-response-tag">Autocrítica &amp; Direcionamento do ORION (${escapeHtml(r.targetRoom)})</span>
+      <div><b>Autocrítica:</b> ${escapeHtml(r.selfCritique || "")}</div>
+      <div><b>Resposta ao Mentor:</b> ${escapeHtml(r.orionReply || "")}</div>
+      ${footer}
+    `;
+    box.classList.remove("hidden");
+    input.value = "";
+    if (data.overview) {
+      renderOverview(data.overview);
+    }
+    showBanner(`ORION processou sua mentoria para ${r.targetRoom}.`, "ok");
+  } catch (err) {
+    showBanner(`Falha na mentoria: ${err.message}`, "err");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prevText;
+  }
+}
+
+  if ($("btn-orion-mentor")) {
+    $("btn-orion-mentor").addEventListener("click", () => void sendOrionMentorship());
+  }
+  if ($("orion-mentor-input")) {
+    $("orion-mentor-input").addEventListener("keydown", (ev) => {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
+        ev.preventDefault();
+        void sendOrionMentorship();
+      }
+    });
+  }
   if ($("btn-deploy-mmo")) {
     $("btn-deploy-mmo").addEventListener("click", () => void triggerDeployMmo());
   }
