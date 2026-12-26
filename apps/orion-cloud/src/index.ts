@@ -88,7 +88,7 @@ export default {
           runtime: "cloudflare-workers",
           database: "neon-connected",
           authEnabled: isAuthEnabled(env),
-          daemon: { enabled: true, intervalSeconds: 60 },
+          daemon: { enabled: true, intervalSeconds: 900 },
           timestamp: new Date().toISOString(),
         });
       }
