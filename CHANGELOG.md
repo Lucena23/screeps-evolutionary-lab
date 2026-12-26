@@ -168,3 +168,8 @@ Registro aditivo; não alterar entradas antigas. Correções e novas decisões e
 
 ## 1.7.1 — 25/12/2026 — Hotfix HTTP 503 (SQL Pushdown no `/api/overview`)
 - **Otimização de CPU na Edge (`apps/orion-cloud/src/orion-brain.ts`):** movidas as agregações globais de IMC v3 (totais, `positiveCount`, médias, overrides `L1 > B1`, autocorreção `LAG() OVER` e placar A/B `GROUP BY`/`STDDEV_POP`) para o PostgreSQL/Neon; removida a coluna `embedding` (`pgvector`) do `SELECT` do painel e limitada a janela de quartis/auditoria a `240` projeções numéricas enxutas, eliminando o `HTTP 503` por limite de 10 ms de CPU da Cloudflare Workers Free.
+
+
+## 1.7.2 — 25/12/2026 — Hotfix FinOps Neon (Cron 15m para Scale-to-Zero)
+- **Economia de Compute Neon (`apps/orion-cloud/wrangler.toml`):** alterado Cron Trigger de `*/1 * * * *` (1 min, que mantinha o Neon acordado 24/7 em ~180 CU-hrs/mês) para `*/15 * * * *` (15 min), permitindo *scale-to-zero* automático após 5 min e reduzindo o consumo para `~60 CU-hrs/mês` (dentro da cota gratuita de `100 CU-hrs/mês`).
+- **Ingestão por lote (`apps/orion-cloud/src/screeps-sync.ts`):** ajustado batch por ciclo de `6` para `12` eventos novos para drenar confortavelmente cada janela de 15 min sem exceder o limite de subrequests da Cloudflare Free.

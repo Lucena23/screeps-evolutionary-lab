@@ -10,7 +10,7 @@ directory = "../lab-server/public"
 binding = "ASSETS"
 
 [triggers]
-crons = ["*/1 * * * *"]
+crons = ["*/15 * * * *"]
 
 [vars]
 SCREEPS_SOURCE_MODE = "mmo"

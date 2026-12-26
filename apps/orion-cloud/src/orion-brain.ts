@@ -1021,7 +1021,7 @@ export async function handleTelegramWebhookCloud(
       const enabled = await getScreepsLinkEnabled(sql);
       await telegramApi(cfg.token, "sendMessage", {
         chat_id: cfg.chatId,
-        text: `🧠 *AKSURIM ORION*\nVínculo Screeps: *${enabled ? "ATIVO (60s)" : "PAUSADO"}*\nMentoria: envie \`/mentor <sua orientação>\`\nPainel: https://orion.joannderson.com.br`,
+        text: `🧠 *AKSURIM ORION*\nVínculo Screeps: *${enabled ? "ATIVO (15m)" : "PAUSADO"}*\nMentoria: envie \`/mentor <sua orientação>\`\nPainel: https://orion.joannderson.com.br`,
         parse_mode: "Markdown",
       });
       return true;
@@ -1553,7 +1553,7 @@ export async function buildOverviewCloud(
     telegramConfigured: getTelegramCfg(env) !== null,
     daemon: {
       enabled: screepsLinkEnabled,
-      intervalSeconds: 60,
+      intervalSeconds: 900,
       isRunning: false,
       cyclesCompleted: (syncSessions as Array<unknown>).length,
       lastRunAt: lastSync ? String(lastSync.startedAt) : null,

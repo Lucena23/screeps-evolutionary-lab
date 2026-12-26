@@ -238,8 +238,8 @@ export async function syncScreepsToNeon(
   const newEvents = allEvents.filter((ev) => ev.seq > lastSavedSeq);
   eventsSkippedDuplicates = allEvents.length - newEvents.length;
 
-  // Limita a 6 novos eventos por invocação para ficar sempre abaixo do limite de 50 subrequests do plano Free
-  for (const ev of newEvents.slice(0, 6)) {
+  // Limita a 12 novos eventos por invocação (cobre ciclos de 15m abaixo do limite de 50 subrequests Free)
+  for (const ev of newEvents.slice(0, 12)) {
     const payload = ev.payload ?? {};
     const inserted = (await sql`
       INSERT INTO "TelemetryEvent" (
