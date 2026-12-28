@@ -41,7 +41,13 @@ export function findCriticalRepairTarget(
     return structures[0];
   }
 
-  // Prioridade 3: Fortificar Ramparts até o teto seguro do RCL atual
+  return null;
+}
+
+/**
+ * Fortificação gradual de Ramparts até o teto seguro do RCL atual (roda APÓS obras pendentes).
+ */
+export function findRampartFortifyTarget(room: Room): Structure | null {
   const rcl = room.controller?.level ?? 3;
   const targetHits = getRampartTargetHits(rcl);
   const ramparts = room.find(FIND_MY_STRUCTURES, {
@@ -53,7 +59,6 @@ export function findCriticalRepairTarget(
     ramparts.sort((a, b) => a.hits - b.hits);
     return ramparts[0];
   }
-
   return null;
 }
 
@@ -103,9 +108,11 @@ export function runBuilderRole(creep: Creep, policy: ColonyPolicyConfig): void {
       sites.find(
         (site) =>
           site.structureType === STRUCTURE_TOWER ||
+          site.structureType === STRUCTURE_LINK ||
           site.structureType === STRUCTURE_EXTENSION ||
-          site.structureType === STRUCTURE_CONTAINER ||
           site.structureType === STRUCTURE_STORAGE ||
+          site.structureType === STRUCTURE_TERMINAL ||
+          site.structureType === STRUCTURE_CONTAINER ||
           site.structureType === STRUCTURE_RAMPART,
       ) ?? sites[0];
 
@@ -115,6 +122,15 @@ export function runBuilderRole(creep: Creep, policy: ColonyPolicyConfig): void {
     return;
   }
 
-  // Sem obras nem reparos urgentes: acelera o Controller
+  // Prioridade 3: sem obras pendentes, fortifica Ramparts até o teto do RCL
+  const fortifyTarget = findRampartFortifyTarget(creep.room);
+  if (fortifyTarget) {
+    if (creep.repair(fortifyTarget) === ERR_NOT_IN_RANGE) {
+      creep.moveTo(fortifyTarget, { reusePath });
+    }
+    return;
+  }
+
+  // Sem obras nem reparos/fortificações pendentes: acelera o Controller
   upgradeRoomController(creep, reusePath);
 }

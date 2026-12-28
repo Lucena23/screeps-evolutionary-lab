@@ -802,7 +802,11 @@ async function decideProposal(proposalId, action) {
     if (!res.ok || !data.ok) {
       throw new Error(data.error || `HTTP ${res.status}`);
     }
-    renderOverview(data.overview);
+    if (data.overview) {
+      renderOverview(data.overview);
+    } else {
+      await fetchOverview();
+    }
     const msgMap = {
       approve: `Proposta APROVADA e promovida para PolicyVersion v${data.result?.policyVersion?.version ?? ""} (${data.result?.dispatchChannel ?? "local"})!`,
       standby: "Proposta movida para Standby (você pode ativar ou excluir quando quiser).",
@@ -830,7 +834,11 @@ async function triggerAnalysis(mode) {
     if (!res.ok || !data.ok) {
       throw new Error(data.error || `HTTP ${res.status}`);
     }
-    renderOverview(data.overview);
+    if (data.overview) {
+      renderOverview(data.overview);
+    } else {
+      await fetchOverview();
+    }
     showBanner(
       `Diagnóstico (${data.analysis.status}) gerado e salvo no PostgreSQL!`,
       "ok",
@@ -879,7 +887,11 @@ async function toggleFreeCuriosity() {
     });
     const data = await res.json();
     if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    renderOverview(data.overview);
+    if (data.overview) {
+      renderOverview(data.overview);
+    } else {
+      await fetchOverview();
+    }
     showBanner(
       data.freeCuriosityEnabled
         ? "Curiosidade Autêntica ATIVADA (teto rígido de $0.01/dia)."
@@ -903,7 +915,11 @@ async function triggerAuthenticReflection() {
     const res = await fetch("/api/orion/curiosity/reflect", { method: "POST" });
     const data = await res.json();
     if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    renderOverview(data.overview);
+    if (data.overview) {
+      renderOverview(data.overview);
+    } else {
+      await fetchOverview();
+    }
     const r = data.reflection;
     if (r?.status === "CREATED") {
       showBanner(`ORION formulou uma dúvida autêntica: "${r.question}"`, "ok");
@@ -940,7 +956,11 @@ async function triggerOrionScan() {
     if (!res.ok || !data.ok) {
       throw new Error(data.error || `HTTP ${res.status}`);
     }
-    renderOverview(data.overview);
+    if (data.overview) {
+      renderOverview(data.overview);
+    } else {
+      await fetchOverview();
+    }
     showBanner(
       `Varredura ORION concluída: ${data.created} dúvida(s) nova(s), ${data.resolvedByMemory} resolvida(s) pela memória interna ($0)${data.telegramSent ? `, ${data.telegramSent} enviada(s) ao Telegram` : ""}.`,
       "ok",
@@ -964,7 +984,11 @@ async function markQuestionAppliedUi(questionId) {
     if (!res.ok || !data.ok) {
       throw new Error(data.error || `HTTP ${res.status}`);
     }
-    renderOverview(data.overview);
+    if (data.overview) {
+      renderOverview(data.overview);
+    } else {
+      await fetchOverview();
+    }
     showBanner(
       `Conhecimento marcado como APPLIED (tick #${data.result?.baselineTick ?? "--"}). O ORION auditará os próximos ticks para validar ganho real no IMC!`,
       "ok",
@@ -991,7 +1015,11 @@ async function decideOrionQuestionUi(questionId, action) {
     if (!res.ok || !data.ok) {
       throw new Error(data.error || `HTTP ${res.status}`);
     }
-    renderOverview(data.overview);
+    if (data.overview) {
+      renderOverview(data.overview);
+    } else {
+      await fetchOverview();
+    }
     showBanner(
       action === "approve"
         ? `ORION aprendeu "${data.result?.knowledgeNode?.title || "novo conhecimento"}" e salvou no Grafo!`
@@ -1037,7 +1065,11 @@ async function triggerSync() {
     if (!res.ok || !data.ok) {
       throw new Error(data.error || `HTTP ${res.status}`);
     }
-    renderOverview(data.overview);
+    if (data.overview) {
+      renderOverview(data.overview);
+    } else {
+      await fetchOverview();
+    }
     const s = data.summary;
     showBanner(
       `Sincronizado! Sala ${s.room} · Tick ${s.snapshotTick} · ${s.eventsIngested} eventos novos (${s.eventsSkippedDuplicates} duplicados ignorados, ${s.gapsDetected} lacunas).`,
@@ -1392,7 +1424,11 @@ async function toggleScreepsLink() {
     if (!res.ok || !data.ok) {
       throw new Error(data.error || `HTTP ${res.status}`);
     }
-    renderOverview(data.overview);
+    if (data.overview) {
+      renderOverview(data.overview);
+    } else {
+      await fetchOverview();
+    }
     renderDaemonStatus(
       data.overview?.daemon,
       data.overview?.authEnabled,
@@ -1608,7 +1644,11 @@ async function sendOrionMentorship() {
     box.classList.remove("hidden");
     input.value = "";
     if (data.overview) {
+      if (data.overview) {
       renderOverview(data.overview);
+    } else {
+      await fetchOverview();
+    }
     }
     showBanner(`ORION processou sua mentoria para ${r.targetRoom}.`, "ok");
   } catch (err) {
