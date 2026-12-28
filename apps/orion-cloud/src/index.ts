@@ -163,13 +163,13 @@ export default {
       }
 
       if (method === "POST" && pathname === "/api/sync") {
+        // Executa apenas o sync nesta invocação (frontend busca /api/overview em seguida)
+        // para nunca somar subrequests de sync + overview acima do limite de 50 do plano Free.
         const summary = await syncScreepsToNeon(sql, env);
-        const overview = await buildOverviewCloud(sql, env, summary.colonyId);
         return jsonResponse({
           ok: true,
           summary,
           curiosityCreated: 0,
-          overview,
         });
       }
 

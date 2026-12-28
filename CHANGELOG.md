@@ -173,3 +173,13 @@ Registro aditivo; não alterar entradas antigas. Correções e novas decisões e
 ## 1.7.2 — 25/12/2026 — Hotfix FinOps Neon (Cron 15m para Scale-to-Zero)
 - **Economia de Compute Neon (`apps/orion-cloud/wrangler.toml`):** alterado Cron Trigger de `*/1 * * * *` (1 min, que mantinha o Neon acordado 24/7 em ~180 CU-hrs/mês) para `*/15 * * * *` (15 min), permitindo *scale-to-zero* automático após 5 min e reduzindo o consumo para `~60 CU-hrs/mês` (dentro da cota gratuita de `100 CU-hrs/mês`).
 - **Ingestão por lote (`apps/orion-cloud/src/screeps-sync.ts`):** ajustado batch por ciclo de `6` para `12` eventos novos para drenar confortavelmente cada janela de 15 min sem exceder o limite de subrequests da Cloudflare Free.
+
+
+## 1.8.0 — 26/12/2026 — Protocolo RCL 6 + Despertar de Marcos `RCL_MILESTONE` no ORION
+- **Despertar para novos RCLs (`apps/orion-cloud/src/orion-brain.ts`):** corrigido falso positivo do `pgvector` em `scanCuriosityCloud` que bloqueava perguntas de `RCL 4`/`RCL 5`/`RCL 6` por alta similaridade lexical com o nó `rcl_milestone_2_capabilities` (`137x`). Marcos `RCL_MILESTONE` agora são deduplicados exclusivamente por `topicKey` exato (`rcl_milestone_${rcl}_capabilities`).
+- **Protocolo RCL 6 (`src/colony/room-planner.ts`):** desbloqueado o teto de `40` Extensions (`2.300` energia), planejamento automático de `Terminal` (protegido por Rampart em `planCriticalRamparts`) e `Extractor` sobre o depósito mineral da sala (`U`/`H`/`K`).
+
+
+## 1.8.1 — 28/12/2026 — Hotfix Prioridade de Construção (`builder.ts`) + Subrequests `/api/sync`
+- **Desbloqueio de obras RCL 5/6 (`src/roles/builder.ts`):** separada a fortificação de Ramparts (`findRampartFortifyTarget`, até `250K`/`500K` HP) dos reparos urgentes (`< 10K` HP / containers / estradas), garantindo que `FIND_CONSTRUCTION_SITES` (Torre, Link, Extension, Storage, Terminal) sempre execute antes da fortificação pesada de Ramparts.
+- **Hotfix Subrequests (`apps/orion-cloud/src/index.ts`, `screeps-sync.ts`, `apps/lab-server/public/app.js`):** `POST /api/sync` separado do `GET /api/overview` e lote ajustado para `8` eventos/ciclo, eliminando `Too many subrequests` no plano gratuito da Cloudflare Workers.

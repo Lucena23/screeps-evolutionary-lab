@@ -263,9 +263,14 @@ export function runRoomPlanner(
     return;
   }
 
-  // Prioridade 2 (RCL 2+): Extensions até o limite do RCL (máx. 30 até RCL 5)
+  // Prioridade 1.9 (RCL 6+): Terminal próximo ao Storage/Spawn (logística inter-salas e mercado)
+  if (rcl >= 6 && !room.terminal && planRcl6Terminal(room, terrain, spawn, state, rcl)) {
+    return;
+  }
+
+  // Prioridade 2 (RCL 2+): Extensions até o limite do RCL (máx. 40 até RCL 6 = 2.300 energia)
   const rclLimit = CONTROLLER_STRUCTURES[STRUCTURE_EXTENSION][rcl] ?? 0;
-  const targetExtensions = Math.min(rclLimit, 30);
+  const targetExtensions = Math.min(rclLimit, 40);
   const existingExtensions =
     room.find(FIND_MY_STRUCTURES, {
       filter: (s) => s.structureType === STRUCTURE_EXTENSION,
@@ -292,6 +297,11 @@ export function runRoomPlanner(
         return;
       }
     }
+  }
+
+  // Prioridade 2.5 (RCL 6+): Extractor sobre o depósito mineral da sala (ex.: Utrium/Hidrogênio/Keanium)
+  if (rcl >= 6 && planRcl6Extractor(room, state, rcl)) {
+    return;
   }
 
   // Prioridade 3 (RCL 2+): 1 Container adjacente a cada Source
@@ -418,7 +428,8 @@ function planCoreRoads(
           s.structureType === STRUCTURE_SPAWN ||
           s.structureType === STRUCTURE_EXTENSION ||
           s.structureType === STRUCTURE_TOWER ||
-          s.structureType === STRUCTURE_STORAGE,
+          s.structureType === STRUCTURE_STORAGE ||
+          s.structureType === STRUCTURE_TERMINAL,
       );
       if (hasRoadOrBlocking) {
         continue;
@@ -454,14 +465,16 @@ function planCriticalRamparts(
     filter: (s) =>
       s.structureType === STRUCTURE_SPAWN ||
       s.structureType === STRUCTURE_TOWER ||
-      s.structureType === STRUCTURE_STORAGE,
+      s.structureType === STRUCTURE_STORAGE ||
+      s.structureType === STRUCTURE_TERMINAL,
   });
 
-  // Ordem de proteção: Spawn -> Tower -> Storage
+  // Ordem de proteção: Spawn -> Tower -> Storage -> Terminal
   const priorityOrder: Partial<Record<StructureConstant, number>> = {
     [STRUCTURE_SPAWN]: 1,
     [STRUCTURE_TOWER]: 2,
     [STRUCTURE_STORAGE]: 3,
+    [STRUCTURE_TERMINAL]: 4,
   };
   criticalStructures.sort(
     (a, b) =>
@@ -575,5 +588,89 @@ function planRcl5Links(
     }
   }
 
+  return false;
+}
+
+
+/**
+ * Planeja o Terminal no RCL 6+ próximo ao Storage (ou Spawn), permitindo envio de energia
+ * entre salas e operações futuras de mercado.
+ */
+function planRcl6Terminal(
+  room: Room,
+  terrain: RoomTerrain,
+  spawn: StructureSpawn,
+  state: AksurimMemoryState,
+  rcl: number,
+): boolean {
+  const pendingTerminal = room.find(FIND_MY_CONSTRUCTION_SITES, {
+    filter: (s) => s.structureType === STRUCTURE_TERMINAL,
+  }).length;
+  if (pendingTerminal > 0) {
+    return false;
+  }
+
+  const anchor = room.storage ? room.storage.pos : spawn.pos;
+  const spot = findCheckerboardSpot(room, terrain, anchor, 1, 4);
+  if (!spot) {
+    return false;
+  }
+
+  const res = room.createConstructionSite(spot.x, spot.y, STRUCTURE_TERMINAL);
+  if (res === OK) {
+    recordTelemetryEvent(state, room.name, "CONSTRUCTION_PLANNED", {
+      structureType: STRUCTURE_TERMINAL,
+      x: spot.x,
+      y: spot.y,
+      rcl,
+    });
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Planeja o Extractor no RCL 6+ diretamente sobre o depósito mineral da sala (ex.: Utrium/Hidrogênio/Keanium).
+ */
+function planRcl6Extractor(
+  room: Room,
+  state: AksurimMemoryState,
+  rcl: number,
+): boolean {
+  const minerals = room.find(FIND_MINERALS);
+  if (minerals.length === 0) {
+    return false;
+  }
+  const mineral = minerals[0];
+
+  const hasExtractor = room
+    .lookForAt(LOOK_STRUCTURES, mineral.pos.x, mineral.pos.y)
+    .some((s) => s.structureType === STRUCTURE_EXTRACTOR);
+  if (hasExtractor) {
+    return false;
+  }
+
+  const hasPendingExtractor = room
+    .lookForAt(LOOK_CONSTRUCTION_SITES, mineral.pos.x, mineral.pos.y)
+    .some((s) => s.structureType === STRUCTURE_EXTRACTOR);
+  if (hasPendingExtractor) {
+    return false;
+  }
+
+  const res = room.createConstructionSite(
+    mineral.pos.x,
+    mineral.pos.y,
+    STRUCTURE_EXTRACTOR,
+  );
+  if (res === OK) {
+    recordTelemetryEvent(state, room.name, "CONSTRUCTION_PLANNED", {
+      structureType: STRUCTURE_EXTRACTOR,
+      mineralType: mineral.mineralType,
+      x: mineral.pos.x,
+      y: mineral.pos.y,
+      rcl,
+    });
+    return true;
+  }
   return false;
 }

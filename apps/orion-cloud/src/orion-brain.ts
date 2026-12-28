@@ -631,15 +631,18 @@ export async function scanCuriosityCloud(
     `) as Array<{ id: string }>;
     if (known.length > 0) continue;
 
-    // Pesquisa Vetorial Real (pgvector) também no scan de curiosidade para evitar duplicar conhecimento já aprendido!
-    const semanticMatch = await findSimilarKnowledgeNodeCloud(sql, c.question, c.category);
-    if (semanticMatch) {
-      await sql`
-        UPDATE "OrionKnowledgeNode"
-        SET "timesReferenced" = "timesReferenced" + 1, "updatedAt" = ${now}::timestamptz
-        WHERE "id" = ${semanticMatch.id}
-      `;
-      continue;
+    // Pesquisa Vetorial Real (pgvector) no scan de curiosidade para evitar duplicar conhecimento já aprendido.
+    // Exceção: RCL_MILESTONE é único por nível (RCL 1..8 têm estruturas físicas diferentes) e já é deduplicado por topicKey exato!
+    if (c.category !== "RCL_MILESTONE") {
+      const semanticMatch = await findSimilarKnowledgeNodeCloud(sql, c.question, c.category);
+      if (semanticMatch) {
+        await sql`
+          UPDATE "OrionKnowledgeNode"
+          SET "timesReferenced" = "timesReferenced" + 1, "updatedAt" = ${now}::timestamptz
+          WHERE "id" = ${semanticMatch.id}
+        `;
+        continue;
+      }
     }
 
     const qId = genId("oq");
