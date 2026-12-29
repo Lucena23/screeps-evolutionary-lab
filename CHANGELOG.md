@@ -183,3 +183,8 @@ Registro aditivo; não alterar entradas antigas. Correções e novas decisões e
 ## 1.8.1 — 28/12/2026 — Hotfix Prioridade de Construção (`builder.ts`) + Subrequests `/api/sync`
 - **Desbloqueio de obras RCL 5/6 (`src/roles/builder.ts`):** separada a fortificação de Ramparts (`findRampartFortifyTarget`, até `250K`/`500K` HP) dos reparos urgentes (`< 10K` HP / containers / estradas), garantindo que `FIND_CONSTRUCTION_SITES` (Torre, Link, Extension, Storage, Terminal) sempre execute antes da fortificação pesada de Ramparts.
 - **Hotfix Subrequests (`apps/orion-cloud/src/index.ts`, `screeps-sync.ts`, `apps/lab-server/public/app.js`):** `POST /api/sync` separado do `GET /api/overview` e lote ajustado para `8` eventos/ciclo, eliminando `Too many subrequests` no plano gratuito da Cloudflare Workers.
+
+
+## 1.9.0 — 28/12/2026 — Extração de Minerais (`mineralMiner`) + Venda de Excedente (`market-manager.ts`)
+- **Mineração de Minerais (`src/roles/mineral-miner.ts` + `spawn-manager.ts` + `body-builder.ts`):** criado papel `mineralMiner` que extrai automaticamente o mineral nativo da sala (ex.: Utrium `U` em `W3S57`) quando o Extractor está pronto e deposita no `Terminal` (ou `Storage`), parando automaticamente quando o depósito entra em regeneração ou o estoque atinge `25.000`.
+- **Negociação de Excedente (`src/colony/market-manager.ts` + `hauler.ts`):** hauler mantém `5.000` de energia de frete no `Terminal`; `runMarketManager` preserva **reserva estratégica de `5.000`** unidades (para os futuros Labs em `W4S57`) e vende apenas o excedente no `Game.market` pela melhor ordem `ORDER_BUY` líquida, acumulando Créditos sem gastar com `H`.

@@ -271,6 +271,18 @@ function renderOverview(data) {
           ? `<span class="infra-chip infra-chip-ok"><strong>Storage:</strong> ${Number(infra.storageEnergy ?? 0).toLocaleString("pt-BR")} E</span>`
           : `<span class="infra-chip"><strong>Storage:</strong> Ausente/Em obra</span>`,
       ];
+      if (infra.hasTerminal) {
+        const minLabel = infra.mineralType
+          ? `${Number(infra.mineralStored ?? 0).toLocaleString("pt-BR")} ${escapeHtml(infra.mineralType)}`
+          : `${Number(infra.terminalEnergy ?? 0).toLocaleString("pt-BR")} E`;
+        const crLabel =
+          typeof infra.marketCredits === "number"
+            ? ` · ${infra.marketCredits.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} cr`
+            : "";
+        chips.push(
+          `<span class="infra-chip infra-chip-ok"><strong>Terminal:</strong> ${minLabel}${crLabel}</span>`,
+        );
+      }
       const remotes = Array.isArray(infra.remoteRooms) ? infra.remoteRooms : [];
       for (const r of remotes) {
         if (r.hostileActive) {
