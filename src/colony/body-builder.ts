@@ -208,3 +208,29 @@ export function buildRemoteDefenderBody(
 export function getEmergencyBodyCost(): number {
   return EMERGENCY_COST;
 }
+
+
+/**
+ * Corpo dedicado para extração de minerais (RCL 6+):
+ * Prioriza WORK (extrai a cada 6 ticks), CARRY suficiente para levar ao Terminal e MOVE para estrada/planície.
+ */
+export function buildMineralMinerBody(energyAvailable: number): BodyPartConstant[] {
+  if (energyAvailable >= 1200) {
+    return [
+      WORK, WORK, WORK, WORK, WORK, WORK, WORK, WORK,
+      CARRY, CARRY,
+      MOVE, MOVE, MOVE, MOVE, MOVE,
+    ];
+  }
+  if (energyAvailable >= 900) {
+    return [
+      WORK, WORK, WORK, WORK, WORK, WORK,
+      CARRY, CARRY,
+      MOVE, MOVE, MOVE, MOVE,
+    ];
+  }
+  if (energyAvailable >= 600) {
+    return [WORK, WORK, WORK, WORK, CARRY, MOVE, MOVE, MOVE];
+  }
+  return [WORK, WORK, CARRY, MOVE, MOVE];
+}

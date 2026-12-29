@@ -3,6 +3,7 @@ import { runCognitiveCycle } from "./cognitive/learner-l1.js";
 import { logPeriodicStatus } from "./colony/console-logger.js";
 import { runRoomDefense } from "./colony/defense-manager.js";
 import { runRoomLinks } from "./colony/link-manager.js";
+import { runMarketManager } from "./colony/market-manager.js";
 import {
   cleanDeadCreepsMemory,
   ensureAksurimMemory,
@@ -22,6 +23,7 @@ import { runDefenderRole } from "./roles/defender.js";
 import { runHarvesterRole } from "./roles/harvester.js";
 import { runHaulerRole } from "./roles/hauler.js";
 import { runMinerRole } from "./roles/miner.js";
+import { runMineralMinerRole } from "./roles/mineral-miner.js";
 import { runPioneerRole } from "./roles/pioneer.js";
 import { runRemoteDefenderRole } from "./roles/remote-defender.js";
 import { runRemoteHaulerRole } from "./roles/remote-hauler.js";
@@ -103,6 +105,7 @@ export function loop(): void {
 
     if (!lowBucketMode && !isEmergency) {
       runRoomPlanner(room, state, constructionSites.length);
+      runMarketManager(room, state);
     }
 
     // Motor Cognitivo B1 (Utility AI) + L1 (Aprendizado Incremental)
@@ -189,6 +192,9 @@ export function loop(): void {
         case "miner":
           runMinerRole(creep, policy);
           break;
+        case "mineralMiner":
+          runMineralMinerRole(creep, policy);
+          break;
         case "hauler":
           runHaulerRole(creep, policy);
           break;
@@ -228,7 +234,8 @@ export function loop(): void {
         c.reserver +
         c.remoteMiner +
         c.remoteHauler +
-        c.remoteDefender;
+        c.remoteDefender +
+        c.mineralMiner;
 
       const myStructures = room.find(FIND_MY_STRUCTURES);
       const extensionsCount = myStructures.filter(
@@ -251,6 +258,20 @@ export function loop(): void {
       const storageEnergy = room.storage
         ? room.storage.store.getUsedCapacity(RESOURCE_ENERGY)
         : 0;
+      const terminalEnergy = room.terminal
+        ? room.terminal.store.getUsedCapacity(RESOURCE_ENERGY)
+        : 0;
+      const roomMineral = room.find(FIND_MINERALS)[0];
+      const mineralType = roomMineral ? roomMineral.mineralType : undefined;
+      const mineralStored = roomMineral
+        ? (room.terminal
+            ? room.terminal.store.getUsedCapacity(roomMineral.mineralType)
+            : 0) +
+          (room.storage
+            ? room.storage.store.getUsedCapacity(roomMineral.mineralType)
+            : 0)
+        : 0;
+      const marketCredits = Math.round(Game.market.credits * 100) / 100;
 
       const remoteRoomsSummary: Array<{
         room: string;
@@ -304,6 +325,11 @@ export function loop(): void {
           linkEnergyTotal,
           hasStorage: Boolean(room.storage),
           storageEnergy,
+          hasTerminal: Boolean(room.terminal),
+          terminalEnergy,
+          mineralType,
+          mineralStored,
+          marketCredits,
           staticMiningActive: spawnEval.staticMiningActive,
           remoteRooms: remoteRoomsSummary,
           constructionSites: constructionSites.length,

@@ -160,6 +160,20 @@ export function runHaulerRole(creep: Creep, policy: ColonyPolicyConfig): void {
     }
   }
 
+  // Prioridade 2.8 (RCL 6+): manter 5.000 de energia no Terminal para pagar frete de vendas no mercado
+  const terminal = creep.room.terminal;
+  if (
+    terminal &&
+    terminal.my &&
+    terminal.store.getUsedCapacity(RESOURCE_ENERGY) < 5000 &&
+    terminal.store.getFreeCapacity(RESOURCE_ENERGY) > 0
+  ) {
+    if (creep.transfer(terminal, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {
+      creep.moveTo(terminal, { reusePath });
+    }
+    return;
+  }
+
   // Prioridade 3: Storage (RCL 4+)
   if (storage && storage.store.getFreeCapacity(RESOURCE_ENERGY) > 0) {
     if (creep.transfer(storage, RESOURCE_ENERGY) === ERR_NOT_IN_RANGE) {

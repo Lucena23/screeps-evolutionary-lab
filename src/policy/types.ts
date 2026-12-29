@@ -10,7 +10,8 @@ export type CreepRole =
   | "remoteHauler"
   | "remoteDefender"
   | "claimer"
-  | "pioneer";
+  | "pioneer"
+  | "mineralMiner";
 
 export type WorkerBodyProfile = "BALANCED" | "WORK_HEAVY" | "CARRY_HEAVY";
 
@@ -54,7 +55,8 @@ export type TelemetryEventKind =
   | "POLICY_PROMOTED"
   | "POLICY_ROLLED_BACK"
   | "ROOM_RESERVED"
-  | "ROOM_CLAIMED";
+  | "ROOM_CLAIMED"
+  | "MARKET_DEAL_EXECUTED";
 
 export interface TelemetryEventRecord {
   readonly seq: number;
@@ -78,6 +80,11 @@ export interface ColonyInfrastructureSummary {
   readonly linkEnergyTotal: number;
   readonly hasStorage: boolean;
   readonly storageEnergy: number;
+  readonly hasTerminal?: boolean;
+  readonly terminalEnergy?: number;
+  readonly mineralType?: string;
+  readonly mineralStored?: number;
+  readonly marketCredits?: number;
   readonly staticMiningActive: boolean;
   readonly remoteRooms: RemoteRoomSummary[];
   readonly constructionSites?: number;

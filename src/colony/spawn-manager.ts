@@ -8,6 +8,7 @@ import {
   buildDefenderBody,
   buildHaulerBody,
   buildMinerBody,
+  buildMineralMinerBody,
   buildPioneerBody,
   buildRemoteDefenderBody,
   buildRemoteHaulerBody,
@@ -39,6 +40,7 @@ export function countRoomCreeps(roomName: string): Record<CreepRole, number> {
     remoteDefender: 0,
     claimer: 0,
     pioneer: 0,
+    mineralMiner: 0,
   };
 
   for (const name in Game.creeps) {
@@ -461,6 +463,12 @@ export function runSpawnManager(
     desiredRole = "upgrader";
   } else if (counts.builder < targetBuilders) {
     desiredRole = "builder";
+  } else if (
+    hostilesCount === 0 &&
+    counts.mineralMiner < 1 &&
+    needsMineralMiner(room)
+  ) {
+    desiredRole = "mineralMiner";
   } else if (hostilesCount === 0) {
     const attackedRemote = findRemoteRoomUnderAttack(room, state);
     if (attackedRemote) {
@@ -542,6 +550,9 @@ export function runSpawnManager(
     case "pioneer":
       body = buildPioneerBody(budget);
       break;
+    case "mineralMiner":
+      body = buildMineralMinerBody(budget);
+      break;
     default:
       body = buildWorkerBody(budget, policy.workerBodyProfile, emergencyMode);
       break;
@@ -580,4 +591,29 @@ export function runSpawnManager(
   }
 
   return { emergencyMode, staticMiningActive, creepCounts: counts };
+}
+
+
+function needsMineralMiner(room: Room): boolean {
+  if (!room.controller || room.controller.level < 6) {
+    return false;
+  }
+  if (!room.terminal && !room.storage) {
+    return false;
+  }
+  const mineral = room.find(FIND_MINERALS)[0];
+  if (!mineral || mineral.mineralAmount <= 0) {
+    return false;
+  }
+  const hasExtractor = mineral.pos
+    .lookFor(LOOK_STRUCTURES)
+    .some((s) => s.structureType === STRUCTURE_EXTRACTOR);
+  if (!hasExtractor) {
+    return false;
+  }
+  const stored =
+    (room.terminal ? room.terminal.store.getUsedCapacity(mineral.mineralType) : 0) +
+    (room.storage ? room.storage.store.getUsedCapacity(mineral.mineralType) : 0);
+  // Teto de 25.000 unidades estocadas (evita desperdício caso não haja compradores no mercado)
+  return stored < 25000;
 }
