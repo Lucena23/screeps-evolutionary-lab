@@ -123,7 +123,23 @@ export function runScoutRole(
     return;
   }
 
-  // Chegou na sala alvo: faz a leitura completa e registra o score
+  // Chegou na sala alvo: se for nossa futura expansão neutra (W5S57), assina o Controller antes de sair
+  const plannedExpansionSign = "Planned expansion — Lucena";
+  const ctrl = creep.room.controller;
+  if (
+    targetRoom === "W5S57" &&
+    ctrl &&
+    !ctrl.owner &&
+    ctrl.sign?.text !== plannedExpansionSign
+  ) {
+    if (creep.pos.getRangeTo(ctrl) > 1) {
+      creep.moveTo(ctrl, { reusePath: 10 });
+      return;
+    }
+    creep.signController(ctrl, plannedExpansionSign);
+  }
+
+  // Faz a leitura completa e registra o score
   if (!state.scoutedRooms) {
     state.scoutedRooms = {};
   }

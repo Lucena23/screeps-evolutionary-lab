@@ -5,10 +5,26 @@ import {
   upgradeRoomController,
 } from "./shared.js";
 
+const ORION_ROOM_SIGN = "Lucena · Peaceful colony";
+
 export function runUpgraderRole(
   creep: Creep,
   policy: ColonyPolicyConfig,
 ): void {
+  const controller = creep.room.controller;
+  if (
+    controller &&
+    controller.my &&
+    controller.sign?.text !== ORION_ROOM_SIGN
+  ) {
+    if (creep.pos.getRangeTo(controller) > 1) {
+      creep.moveTo(controller, { reusePath: policy.reusePathTicks });
+    } else {
+      creep.signController(controller, ORION_ROOM_SIGN);
+    }
+    return;
+  }
+
   const working = updateWorkingState(creep);
   const reusePath = policy.reusePathTicks;
 

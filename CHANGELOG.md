@@ -203,3 +203,8 @@ Registro aditivo; não alterar entradas antigas. Correções e novas decisões e
 - **Item 2 — Balanceamento Multi-Sala (`src/colony/terminal-manager.ts`):** transferência automática de `U` de `W3S57` para os Labs de `W4S57` e balanceamento de energia entre salas irmãs (`Storage > 50k` → `< 15k`), pronto para 3+ salas no GCL 3.
 - **Item 4 — Scout & Escolha Autônoma de Salas (`src/roles/scout.ts` + `spawn-manager.ts`):** creep `scout` (`[MOVE]`, 50 E) mapeia salas adjacentes, pontua fontes/mineral inédito/saídas/ocupação e expõe `scoutTopCandidate` no painel.
 - **Item 5 — Treino Real `OrionNeuralPolicy` vs `L1` (`apps/orion-cloud` + UI):** rota `POST /api/orion/neural/train` treina o MLP próprio de `@aksurim/orion-core` sobre as experiências reais do Neon (75% treino / 25% validação out-of-sample), persiste pesos em `OrionWorldRun` (`screeps-neural`, sem inflar Eixo 5) e exibe o placar na aba *Evolução & Governança*.
+
+
+## 2.1.1 — 30/12/2026 — Assinatura Automática Discreta (`upgrader.ts` + `scout.ts`)
+- **Identidade discreta no MMO (`src/roles/upgrader.ts`):** `upgrader` assina automaticamente o `RoomController` de salas nossas com `"Lucena · Peaceful colony"`, sem custo de energia.
+- **Marcação de futura expansão (`src/roles/scout.ts`):** `scout` assina `W5S57` (enquanto neutra) com `"Planned expansion — Lucena"`.
