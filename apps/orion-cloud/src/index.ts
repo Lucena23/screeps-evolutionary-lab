@@ -26,6 +26,7 @@ import {
   sendTelegramAlertCloud,
   setFreeCuriosityEnabled,
   setScreepsLinkEnabled,
+  trainNeuralPolicyOnRealDataCloud,
 } from "./orion-brain.js";
 import { syncScreepsToNeon } from "./screeps-sync.js";
 
@@ -252,6 +253,11 @@ export default {
         const result = await mentorOrionCloud(sql, env, colonyId, message, "WEB");
         const overview = await buildOverviewCloud(sql, env, colonyId);
         return jsonResponse({ ok: true, result, overview });
+      }
+
+      if (method === "POST" && pathname === "/api/orion/neural/train") {
+        const result = await trainNeuralPolicyOnRealDataCloud(sql);
+        return jsonResponse({ ok: true, result });
       }
 
       if (method === "GET" && pathname === "/api/worlds/status") {

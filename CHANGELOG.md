@@ -188,3 +188,18 @@ Registro aditivo; não alterar entradas antigas. Correções e novas decisões e
 ## 1.9.0 — 28/12/2026 — Extração de Minerais (`mineralMiner`) + Venda de Excedente (`market-manager.ts`)
 - **Mineração de Minerais (`src/roles/mineral-miner.ts` + `spawn-manager.ts` + `body-builder.ts`):** criado papel `mineralMiner` que extrai automaticamente o mineral nativo da sala (ex.: Utrium `U` em `W3S57`) quando o Extractor está pronto e deposita no `Terminal` (ou `Storage`), parando automaticamente quando o depósito entra em regeneração ou o estoque atinge `25.000`.
 - **Negociação de Excedente (`src/colony/market-manager.ts` + `hauler.ts`):** hauler mantém `5.000` de energia de frete no `Terminal`; `runMarketManager` preserva **reserva estratégica de `5.000`** unidades (para os futuros Labs em `W4S57`) e vende apenas o excedente no `Game.market` pela melhor ordem `ORDER_BUY` líquida, acumulando Créditos sem gastar com `H`.
+
+
+## 2.0.0 — 30/12/2026 — HUD Sci-Fi Mission Control + Medidor Global GCL ETA + Mercado Adaptativo Welford
+- **Mercado Adaptativo (`src/colony/market-manager.ts` + `types.ts`):** o ORION agora aprende dinamicamente a média e volatilidade (Welford) dos preços de mercado em `shard3` e calcula um piso adaptativo (`Math.max(12.0, mean - 0.5*stdDev)`), evitando vendas em fundos de preço.
+- **Telemetria Global GCL (`src/main.ts` + `apps/orion-cloud/src/orion-brain.ts`):** snapshot passa a enviar `Game.gcl` (`level`, `progress`, `progressTotal`) e o backend calcula a taxa combinada e o ETA exato para o próximo GCL (`gclProgress`).
+- **Redesign HUD Sci-Fi & Limpeza de UI (`apps/lab-server/public/`):**
+  - Eliminada duplicação no título de `W4S57`, duplicação de IMC/Investido no Hero do Cérebro (substituídos por `Reaproveitado ($0)` e `Autocorreção`), tabela redundante `PolicyVersion`, colunas vazias do Placar A/B e botões legados Mock/Manual.
+  - Adicionado **Card Nível Global (GCL)** com barra holográfica e ETA real na aba *Laboratório · Screeps*, grid KPI responsivo anti-corte e camada visual HUD Sci-Fi Aksurim Software.
+
+
+## 2.1.0 — 30/12/2026 — Império Químico (Labs W4S57), Balanceamento Terminal, Scout Autônomo & Rede Neural vs L1
+- **Item 3 — Labs na Fortaleza `W4S57` (`src/colony/room-planner.ts` + `lab-manager.ts`):** planejamento automático de 3 Laboratórios em cluster compacto no RCL 6+ em `W4S57`, decisão contextual de reações (combate `UH`/`LO`/`KO`/`GO` vs economia `G`/`GH`/`UH`/`UO`) e boost tático sob demanda.
+- **Item 2 — Balanceamento Multi-Sala (`src/colony/terminal-manager.ts`):** transferência automática de `U` de `W3S57` para os Labs de `W4S57` e balanceamento de energia entre salas irmãs (`Storage > 50k` → `< 15k`), pronto para 3+ salas no GCL 3.
+- **Item 4 — Scout & Escolha Autônoma de Salas (`src/roles/scout.ts` + `spawn-manager.ts`):** creep `scout` (`[MOVE]`, 50 E) mapeia salas adjacentes, pontua fontes/mineral inédito/saídas/ocupação e expõe `scoutTopCandidate` no painel.
+- **Item 5 — Treino Real `OrionNeuralPolicy` vs `L1` (`apps/orion-cloud` + UI):** rota `POST /api/orion/neural/train` treina o MLP próprio de `@aksurim/orion-core` sobre as experiências reais do Neon (75% treino / 25% validação out-of-sample), persiste pesos em `OrionWorldRun` (`screeps-neural`, sem inflar Eixo 5) e exibe o placar na aba *Evolução & Governança*.
