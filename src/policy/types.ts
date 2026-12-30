@@ -11,7 +11,8 @@ export type CreepRole =
   | "remoteDefender"
   | "claimer"
   | "pioneer"
-  | "mineralMiner";
+  | "mineralMiner"
+  | "scout";
 
 export type WorkerBodyProfile = "BALANCED" | "WORK_HEAVY" | "CARRY_HEAVY";
 
@@ -56,7 +57,9 @@ export type TelemetryEventKind =
   | "POLICY_ROLLED_BACK"
   | "ROOM_RESERVED"
   | "ROOM_CLAIMED"
-  | "MARKET_DEAL_EXECUTED";
+  | "MARKET_DEAL_EXECUTED"
+  | "TERMINAL_TRANSFER"
+  | "ROOM_SCOUTED";
 
 export interface TelemetryEventRecord {
   readonly seq: number;
@@ -85,6 +88,19 @@ export interface ColonyInfrastructureSummary {
   readonly mineralType?: string;
   readonly mineralStored?: number;
   readonly marketCredits?: number;
+  readonly gcl?: {
+    readonly level: number;
+    readonly progress: number;
+    readonly progressTotal: number;
+  };
+  readonly labs?: number;
+  readonly scoutTopCandidate?: {
+    readonly room: string;
+    readonly score: number;
+    readonly sources: number;
+    readonly mineral: string;
+    readonly exits: number;
+  };
   readonly staticMiningActive: boolean;
   readonly remoteRooms: RemoteRoomSummary[];
   readonly constructionSites?: number;
@@ -192,6 +208,29 @@ export interface AksurimMemoryState {
   remoteRooms?: Record<
     string,
     { lastHostileTick: number; hostileActive?: boolean; sourceIds: string[] }
+  >;
+  marketStats?: Record<
+    string,
+    {
+      samples: number;
+      mean: number;
+      m2: number;
+      lastPrice: number;
+      updatedTick: number;
+    }
+  >;
+  scoutedRooms?: Record<
+    string,
+    {
+      room: string;
+      sources: number;
+      mineral: string;
+      exits: number;
+      owner: string | null;
+      hasInvaderCore: boolean;
+      score: number;
+      scannedAtTick: number;
+    }
   >;
 }
 

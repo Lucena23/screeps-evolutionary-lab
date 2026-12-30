@@ -2,8 +2,10 @@ import { L1_ADAPTIVE_POLICY } from "./policy/b0-default.js";
 import { runCognitiveCycle } from "./cognitive/learner-l1.js";
 import { logPeriodicStatus } from "./colony/console-logger.js";
 import { runRoomDefense } from "./colony/defense-manager.js";
+import { runLabManager } from "./colony/lab-manager.js";
 import { runRoomLinks } from "./colony/link-manager.js";
 import { runMarketManager } from "./colony/market-manager.js";
+import { runTerminalBalancer } from "./colony/terminal-manager.js";
 import {
   cleanDeadCreepsMemory,
   ensureAksurimMemory,
@@ -29,6 +31,7 @@ import { runRemoteDefenderRole } from "./roles/remote-defender.js";
 import { runRemoteHaulerRole } from "./roles/remote-hauler.js";
 import { runRemoteMinerRole } from "./roles/remote-miner.js";
 import { runReserverRole } from "./roles/reserver.js";
+import { runScoutRole } from "./roles/scout.js";
 import { upgradeRoomController } from "./roles/shared.js";
 import { runUpgraderRole } from "./roles/upgrader.js";
 
@@ -106,6 +109,8 @@ export function loop(): void {
     if (!lowBucketMode && !isEmergency) {
       runRoomPlanner(room, state, constructionSites.length);
       runMarketManager(room, state);
+      runTerminalBalancer(room, state);
+      runLabManager(room, hostiles.length);
     }
 
     // Motor Cognitivo B1 (Utility AI) + L1 (Aprendizado Incremental)
@@ -156,7 +161,8 @@ export function loop(): void {
         creep.memory.role === "remoteHauler" ||
         creep.memory.role === "remoteDefender" ||
         creep.memory.role === "claimer" ||
-        creep.memory.role === "pioneer"
+        creep.memory.role === "pioneer" ||
+        creep.memory.role === "scout"
       ) {
         continue;
       }
@@ -248,6 +254,9 @@ export function loop(): void {
         (s): s is StructureLink => s.structureType === STRUCTURE_LINK,
       );
       const linksCount = myLinks.length;
+      const labsCount = myStructures.filter(
+        (s) => s.structureType === STRUCTURE_LAB,
+      ).length;
       const linkEnergyTotal = myLinks.reduce(
         (sum, l) => sum + l.store.getUsedCapacity(RESOURCE_ENERGY),
         0,
@@ -302,6 +311,24 @@ export function loop(): void {
         });
       }
 
+      let scoutTopCandidate:
+        | { room: string; score: number; sources: number; mineral: string; exits: number }
+        | undefined;
+      if (state.scoutedRooms) {
+        for (const rName in state.scoutedRooms) {
+          const rec = state.scoutedRooms[rName];
+          if (!scoutTopCandidate || rec.score > scoutTopCandidate.score) {
+            scoutTopCandidate = {
+              room: rec.room,
+              score: rec.score,
+              sources: rec.sources,
+              mineral: rec.mineral,
+              exits: rec.exits,
+            };
+          }
+        }
+      }
+
       flushTelemetrySnapshot(state, {
         schemaVersion: 1,
         streamEpoch: state.streamEpoch,
@@ -330,6 +357,13 @@ export function loop(): void {
           mineralType,
           mineralStored,
           marketCredits,
+          gcl: {
+            level: Game.gcl.level,
+            progress: Math.round(Game.gcl.progress),
+            progressTotal: Math.round(Game.gcl.progressTotal),
+          },
+          labs: labsCount,
+          scoutTopCandidate,
           staticMiningActive: spawnEval.staticMiningActive,
           remoteRooms: remoteRoomsSummary,
           constructionSites: constructionSites.length,
@@ -378,6 +412,8 @@ export function loop(): void {
       runRemoteHaulerRole(creep, basePolicy, state);
     } else if (creep.memory.role === "remoteDefender") {
       runRemoteDefenderRole(creep, basePolicy, state);
+    } else if (creep.memory.role === "scout") {
+      runScoutRole(creep, state);
     }
   }
 }

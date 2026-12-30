@@ -19,6 +19,7 @@ import {
   getEmergencyBodyCost,
 } from "./body-builder.js";
 import { recordTelemetryEvent } from "./telemetry-writer.js";
+import { findNextRoomToScout } from "../roles/scout.js";
 
 export interface SpawnEvaluation {
   readonly emergencyMode: boolean;
@@ -41,6 +42,7 @@ export function countRoomCreeps(roomName: string): Record<CreepRole, number> {
     claimer: 0,
     pioneer: 0,
     mineralMiner: 0,
+    scout: 0,
   };
 
   for (const name in Game.creeps) {
@@ -469,6 +471,13 @@ export function runSpawnManager(
     needsMineralMiner(room)
   ) {
     desiredRole = "mineralMiner";
+  } else if (
+    hostilesCount === 0 &&
+    counts.scout < 1 &&
+    findNextRoomToScout(room.name, state) !== null
+  ) {
+    desiredRole = "scout";
+    assignedTargetRoom = findNextRoomToScout(room.name, state) ?? undefined;
   } else if (hostilesCount === 0) {
     const attackedRemote = findRemoteRoomUnderAttack(room, state);
     if (attackedRemote) {
@@ -552,6 +561,9 @@ export function runSpawnManager(
       break;
     case "mineralMiner":
       body = buildMineralMinerBody(budget);
+      break;
+    case "scout":
+      body = [MOVE];
       break;
     default:
       body = buildWorkerBody(budget, policy.workerBodyProfile, emergencyMode);

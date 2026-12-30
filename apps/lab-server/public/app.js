@@ -176,8 +176,14 @@ function renderOverview(data) {
     envBadge.className = "env-badge";
   }
 
+  const cleanColonyName = colony
+    ? String(colony.name || "Lucena")
+        .replace(/^Col[oô]nia\s+/i, "")
+        .replace(/\s*[-·]\s*Sala\s+[EW]\d+[NS]\d+$/i, "")
+        .trim()
+    : "";
   $("colony-heading").textContent = colony
-    ? `Colônia ${colony.name} · Sala ${colony.room}`
+    ? `Colônia ${cleanColonyName} · Sala ${colony.room}`
     : "Nenhuma colônia sincronizada";
 
   // Seletor Multi-Sala (pronto para W3S57 + W4S57 + futuras salas GCL 2+)
@@ -234,6 +240,23 @@ function renderOverview(data) {
     $("kpi-rcl-eta").textContent = "Próx. RCL: --";
   }
 
+  // Card GCL Global (Império)
+  const gclMeta = data.gclProgress;
+  if ($("kpi-gcl")) {
+    if (gclMeta && gclMeta.total > 0) {
+      $("kpi-gcl").textContent = `GCL ${gclMeta.level}`;
+      $("kpi-gcl-sub").textContent = `${gclMeta.percent.toFixed(1)}% (${Number(gclMeta.progress).toLocaleString("pt-BR")} / ${Number(gclMeta.total).toLocaleString("pt-BR")})`;
+      $("gcl-bar").style.width = `${gclMeta.percent}%`;
+      const gclRate = gclMeta.ratePerTick > 0 ? `+${Number(gclMeta.ratePerTick).toFixed(1)}/tick` : "calculando";
+      $("kpi-gcl-eta").textContent = `GCL ${gclMeta.nextLevel} em ${gclMeta.etaFormatted} (${gclRate})`;
+    } else {
+      $("kpi-gcl").textContent = "GCL --";
+      $("kpi-gcl-sub").textContent = "Aguardando próximo snapshot v2.0...";
+      $("gcl-bar").style.width = "0%";
+      $("kpi-gcl-eta").textContent = "Próx. GCL: --";
+    }
+  }
+
   if (snap) {
     $("kpi-energy").textContent = `${snap.energyAvailable} / ${snap.energyCapacity}`;
     const pct = snap.energyCapacity > 0
@@ -281,6 +304,17 @@ function renderOverview(data) {
             : "";
         chips.push(
           `<span class="infra-chip infra-chip-ok"><strong>Terminal:</strong> ${minLabel}${crLabel}</span>`,
+        );
+      }
+      if (Number(infra.labs ?? 0) > 0) {
+        chips.push(
+          `<span class="infra-chip infra-chip-ok"><strong>Labs:</strong> ${Number(infra.labs)}</span>`,
+        );
+      }
+      if (infra.scoutTopCandidate && infra.scoutTopCandidate.room) {
+        const sc = infra.scoutTopCandidate;
+        chips.push(
+          `<span class="infra-chip infra-chip-remote"><strong>Scout Alvo:</strong> ${escapeHtml(sc.room)} (score ${sc.score} · ${sc.sources}F · ${escapeHtml(sc.mineral)})</span>`,
         );
       }
       const remotes = Array.isArray(infra.remoteRooms) ? infra.remoteRooms : [];
@@ -342,7 +376,7 @@ function renderOverview(data) {
     abReason.textContent = cmp.reason || "";
     const cards = cmp.scorecards || [];
     if (cards.length === 0) {
-      abBody.innerHTML = `<tr><td colspan="7">Ainda não há decisões avaliadas para gerar placar A/B.</td></tr>`;
+      abBody.innerHTML = `<tr><td colspan="5">Ainda não há decisões avaliadas para gerar placar A/B.</td></tr>`;
     } else {
       abBody.innerHTML = cards
         .map((c, idx) => {
@@ -356,13 +390,24 @@ function renderOverview(data) {
               <td>${escapeHtml(c.evaluatedDecisions)}</td>
               <td class="${qCls}">${Number(c.avgReward).toFixed(3)} <span class="muted">±${Number(c.rewardStdDev).toFixed(2)}</span></td>
               <td>+${Number(c.avgProgressPerTick).toFixed(2)}/tick</td>
-              <td>${c.avgCpu !== null ? `${Number(c.avgCpu).toFixed(2)} CPU` : "--"}</td>
-              <td>${c.avgEnergyRatio !== null ? `${Math.round(c.avgEnergyRatio * 100)}%` : "--"}</td>
               <td>${Math.round(c.emergencyRate * 100)}%</td>
             </tr>
           `;
         })
         .join("");
+    }
+  }
+
+  // Rede Neural Própria (OrionNeuralPolicy vs L1)
+  const nb = data.neuralBenchmark;
+  const nbBadge = $("neural-verdict-badge");
+  const nbSummary = $("neural-summary");
+  if (nbBadge && nbSummary) {
+    if (nb) {
+      nbBadge.textContent = `${nb.verdict} · ${nb.parameterCount} pesos`;
+      nbSummary.textContent = `Treinada em ${nb.samplesEvaluated} episódios reais (${nb.neuralTrainSteps} passos) · Neural Q=${Number(nb.neuralAvgReward).toFixed(3)} vs L1 Q=${Number(nb.l1AvgReward).toFixed(3)} · Concordância em acertos altos: ${nb.agreementHighRewardPct}% (custo $0 · ${formatDate(nb.trainedAt)}).`;
+    } else {
+      nbBadge.textContent = "Aguardando 1º treino ($0)";
     }
   }
 
@@ -619,25 +664,12 @@ function renderOverview(data) {
   renderOrionBrainHero(data);
   renderOperatorAttention(data);
 
-  // Políticas
+  // Políticas (removida tabela redundante em v2.0 — guarda de segurança para compatibilidade)
   const policiesBody = $("policies-body");
-  if (!data.policies || data.policies.length === 0) {
-    policiesBody.innerHTML = `<tr><td colspan="6">Nenhuma política registrada ainda.</td></tr>`;
-  } else {
-    policiesBody.innerHTML = data.policies
-      .map(
-        (p) => `
-        <tr>
-          <td><code>${escapeHtml(p.name)}</code></td>
-          <td>${escapeHtml(p.version)}</td>
-          <td>${escapeHtml(p.kind)}</td>
-          <td><code>${escapeHtml(p.status)}</code></td>
-          <td>${escapeHtml(formatDate(p.activatedAt))}</td>
-          <td>${escapeHtml(p.notes ?? "--")}</td>
-        </tr>
-      `,
-      )
-      .join("");
+  if (policiesBody) {
+    if (!data.policies || data.policies.length === 0) {
+      policiesBody.innerHTML = `<tr><td colspan="6">Nenhuma política registrada ainda.</td></tr>`;
+    }
   }
 
   // Memória de Aprendizado (StrategyEstimate)
@@ -698,14 +730,14 @@ function renderOverview(data) {
   const dsBadge = $("deepseek-badge");
   const liveBtn = $("btn-analyze-live");
   if (data.deepseekEnabled && data.deepseekConfigured) {
-    dsBadge.textContent = "API Real Ativa (Backend)";
-    liveBtn.disabled = false;
+    if (dsBadge) dsBadge.textContent = "API Real Ativa (Backend)";
+    if (liveBtn) liveBtn.disabled = false;
   } else if (data.deepseekConfigured) {
-    dsBadge.textContent = "Chave no .env · Defina DEEPSEEK_ENABLED=true";
-    liveBtn.disabled = true;
+    if (dsBadge) dsBadge.textContent = "Chave no .env · Defina DEEPSEEK_ENABLED=true";
+    if (liveBtn) liveBtn.disabled = true;
   } else {
-    dsBadge.textContent = "Modo Mock Seguro (configure .env para API real)";
-    liveBtn.disabled = true;
+    if (dsBadge) dsBadge.textContent = "Modo Mock Seguro (configure .env para API real)";
+    if (liveBtn) liveBtn.disabled = true;
   }
 
   // Fila de Governança de Propostas (PolicyProposal)
@@ -1312,13 +1344,29 @@ function renderOrionBrainHero(data) {
   if ($("orion-brain-pending")) {
     $("orion-brain-pending").textContent = String(pendingCount);
   }
-  if ($("orion-brain-spent")) {
-    $("orion-brain-spent").textContent = `$${spentUsd.toFixed(4)}`;
+  if ($("orion-brain-reuses")) {
+    const totalReuses = (data.orionKnowledge || []).reduce(
+      (sum, n) => sum + Number(n.timesReferenced || 0),
+      0,
+    );
+    $("orion-brain-reuses").textContent = `${totalReuses}x`;
+  }
+  if ($("orion-brain-selfcorr")) {
+    const sc = audit?.selfCorrectionSummary;
+    const pct =
+      sc && sc.errorEvents > 0
+        ? `${Math.round((sc.recoveredAfterError / sc.errorEvents) * 1000) / 10}%`
+        : "--";
+    $("orion-brain-selfcorr").textContent = pct;
   }
   if ($("orion-brain-heartbeat")) {
     const d = data.daemon;
+    const intervalLabel =
+      d && d.intervalSeconds >= 60
+        ? `${Math.round(d.intervalSeconds / 60)}m`
+        : `${d?.intervalSeconds ?? 900}s`;
     $("orion-brain-heartbeat").textContent = d?.enabled
-      ? `Pulmão 24/7: ATIVO (${d.intervalSeconds}s · ${d.cyclesCompleted} ciclos)`
+      ? `Pulmão 24/7: ATIVO (${intervalLabel} · ${d.cyclesCompleted} ciclos)`
       : "Pulmão 24/7: PAUSADO";
   }
   if ($("orion-brain-narrative")) {
@@ -1682,6 +1730,31 @@ async function sendOrionMentorship() {
       }
     });
   }
+  if ($("btn-neural-train")) {
+    $("btn-neural-train").addEventListener("click", async () => {
+      const btn = $("btn-neural-train");
+      if (!btn) return;
+      btn.disabled = true;
+      const orig = btn.textContent;
+      btn.textContent = "Treinando MLP...";
+      try {
+        const res = await fetch("/api/orion/neural/train", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        const r = data.result;
+        showBanner(
+          `Rede Neural treinada ($0): Neural Q=${r.neuralAvgReward} vs L1 Q=${r.l1AvgReward} (${r.verdict}) em ${r.samplesEvaluated} episódios reais!`,
+          "ok",
+        );
+        await fetchOverview();
+      } catch (err) {
+        showBanner(`Erro ao treinar Rede Neural: ${err.message}`, "err");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    });
+  }
   if ($("btn-deploy-mmo")) {
     $("btn-deploy-mmo").addEventListener("click", () => void triggerDeployMmo());
   }
@@ -1703,8 +1776,12 @@ async function sendOrionMentorship() {
       renderFilteredOfflineEvents();
     });
   }
-  $("btn-analyze-mock").addEventListener("click", () => void triggerAnalysis("mock"));
-  $("btn-analyze-live").addEventListener("click", () => void triggerAnalysis("live"));
+  if ($("btn-analyze-mock")) {
+    $("btn-analyze-mock").addEventListener("click", () => void triggerAnalysis("mock"));
+  }
+  if ($("btn-analyze-live")) {
+    $("btn-analyze-live").addEventListener("click", () => void triggerAnalysis("live"));
+  }
   $("proposals-queue").addEventListener("click", (ev) => {
     const btn = ev.target.closest("button[data-proposal-id]");
     if (!btn) return;

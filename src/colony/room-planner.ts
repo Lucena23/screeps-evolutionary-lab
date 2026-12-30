@@ -304,6 +304,11 @@ export function runRoomPlanner(
     return;
   }
 
+  // Prioridade 2.6 (RCL 6+ na fortaleza W4S57): 3 Laboratórios em cluster compacto para síntese de boosts
+  if (rcl >= 6 && room.name === "W4S57" && planRcl6Labs(room, terrain, spawn, state, rcl)) {
+    return;
+  }
+
   // Prioridade 3 (RCL 2+): 1 Container adjacente a cada Source
   if (planSourceContainers(room, terrain, spawn.pos, state, rcl)) {
     return;
@@ -429,7 +434,8 @@ function planCoreRoads(
           s.structureType === STRUCTURE_EXTENSION ||
           s.structureType === STRUCTURE_TOWER ||
           s.structureType === STRUCTURE_STORAGE ||
-          s.structureType === STRUCTURE_TERMINAL,
+          s.structureType === STRUCTURE_TERMINAL ||
+          s.structureType === STRUCTURE_LAB,
       );
       if (hasRoadOrBlocking) {
         continue;
@@ -668,6 +674,51 @@ function planRcl6Extractor(
       mineralType: mineral.mineralType,
       x: mineral.pos.x,
       y: mineral.pos.y,
+      rcl,
+    });
+    return true;
+  }
+  return false;
+}
+
+
+/**
+ * Planeja até 3 Laboratórios no RCL 6+ em cluster compacto (alcance <= 2 entre si)
+ * próximo ao Terminal/Storage da fortaleza W4S57.
+ */
+function planRcl6Labs(
+  room: Room,
+  terrain: RoomTerrain,
+  spawn: StructureSpawn,
+  state: AksurimMemoryState,
+  rcl: number,
+): boolean {
+  const maxLabs = Math.min(CONTROLLER_STRUCTURES[STRUCTURE_LAB][rcl] ?? 0, 3);
+  const existingLabs = room.find(FIND_MY_STRUCTURES, {
+    filter: (s) => s.structureType === STRUCTURE_LAB,
+  });
+  const pendingLabs = room.find(FIND_MY_CONSTRUCTION_SITES, {
+    filter: (s) => s.structureType === STRUCTURE_LAB,
+  });
+
+  if (existingLabs.length + pendingLabs.length >= maxLabs) {
+    return false;
+  }
+
+  // Se já existe um Lab construído/planejado, planta os demais adjacentes (range <= 2)
+  const firstLabPos = existingLabs[0]?.pos ?? pendingLabs[0]?.pos;
+  const anchor = firstLabPos ?? room.terminal?.pos ?? room.storage?.pos ?? spawn.pos;
+  const spot = findCheckerboardSpot(room, terrain, anchor, 1, firstLabPos ? 2 : 5);
+  if (!spot) {
+    return false;
+  }
+
+  const res = room.createConstructionSite(spot.x, spot.y, STRUCTURE_LAB);
+  if (res === OK) {
+    recordTelemetryEvent(state, room.name, "CONSTRUCTION_PLANNED", {
+      structureType: STRUCTURE_LAB,
+      x: spot.x,
+      y: spot.y,
       rcl,
     });
     return true;

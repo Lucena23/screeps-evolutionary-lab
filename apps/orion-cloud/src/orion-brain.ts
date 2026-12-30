@@ -2,7 +2,7 @@ import type { OrionCloudEnv } from "./env.js";
 import type { SqlClient } from "./screeps-sync.js";
 import { writeScreepsCommandSegment } from "./screeps-sync.js";
 import { isAuthEnabled } from "./auth.js";
-import type { SerializedNeuralPolicy } from "@aksurim/orion-core";
+import { OrionNeuralPolicy, type SerializedNeuralPolicy } from "@aksurim/orion-core";
 import {
   fetchBinancePublicCandles,
   runOrionPaperTradingEpisode,
@@ -1307,6 +1307,63 @@ export async function buildOverviewCloud(
     rclProgress = { rcl, nextRcl, progress, total, percent, progressPerTick, etaTicks, etaFormatted };
   }
 
+  // GCL Global progress & ETA (lido direto de Game.gcl no snapshot)
+  let gclProgress: Record<string, unknown> | null = null;
+  const gclSnaps = snapshots.filter(
+    (s) => (s.infrastructure as Record<string, unknown> | null)?.gcl,
+  );
+  if (gclSnaps.length > 0) {
+    const lastGclSnap = gclSnaps[gclSnaps.length - 1];
+    const gLast = (lastGclSnap.infrastructure as Record<string, unknown>).gcl as {
+      level?: number;
+      progress?: number;
+      progressTotal?: number;
+    };
+    const level = Number(gLast.level ?? 1);
+    const progress = Number(gLast.progress ?? 0);
+    const total = Math.max(1, Number(gLast.progressTotal ?? 1));
+    const percent = Math.min(100, Math.round((progress / total) * 1000) / 10);
+
+    let ratePerTick = 0;
+    if (gclSnaps.length >= 2) {
+      const firstGclSnap = gclSnaps[0];
+      const gFirst = (firstGclSnap.infrastructure as Record<string, unknown>).gcl as {
+        level?: number;
+        progress?: number;
+      };
+      const dTick = Number(lastGclSnap.tick) - Number(firstGclSnap.tick);
+      const dProg = progress - Number(gFirst.progress ?? 0);
+      if (dTick > 0 && dProg > 0 && Number(gFirst.level ?? level) === level) {
+        ratePerTick = Math.round((dProg / dTick) * 10) / 10;
+      }
+    }
+    if (ratePerTick <= 0 && rclProgress && Number(rclProgress.progressPerTick ?? 0) > 0) {
+      ratePerTick = Math.round(Number(rclProgress.progressPerTick) * Math.max(1, colonies.length) * 10) / 10;
+    }
+
+    let etaFormatted = "calculando...";
+    let etaTicks = 0;
+    if (ratePerTick > 0) {
+      etaTicks = Math.round(Math.max(0, (total - progress) / ratePerTick));
+      const hours = (etaTicks * 3.5) / 3600;
+      etaFormatted =
+        hours >= 24
+          ? `~${Math.floor(hours / 24)}d ${Math.round(hours % 24)}h`
+          : `~${hours.toFixed(1)}h`;
+    }
+
+    gclProgress = {
+      level,
+      nextLevel: level + 1,
+      progress,
+      total,
+      percent,
+      ratePerTick,
+      etaTicks,
+      etaFormatted,
+    };
+  }
+
   // Alerta hostil baseado no TICK REAL do jogo (não na hora de gravação no banco!)
   const latestTick = latestSnapshot ? Number(latestSnapshot.tick) : 0;
   const latestInfra = (latestSnapshot?.infrastructure as Record<string, unknown>) ?? {};
@@ -1371,25 +1428,41 @@ export async function buildOverviewCloud(
     (j) => j.kind === "ROI_FAILED",
   ).length;
 
-  // Eixo 5 (Transferência Multi-Ambiente): 1 (Screeps) + mundos adicionais com execuções reais auditadas (ex.: paper-trading)
+  // Eixo 5 (Transferência Multi-Ambiente): 1 (Screeps) + mundos externos reais (exclui screeps-neural para zero inflação)
   let extraValidatedWorlds = 0;
   let worldRunsSummary: Array<Record<string, unknown>> = [];
+  let neuralBenchmark: Record<string, unknown> | null = null;
   try {
     const worldCountRows = (await sql`
       SELECT COUNT(DISTINCT "domainId")::int AS "cnt"
       FROM "OrionWorldRun"
-      WHERE "stepsExecuted" >= 50
+      WHERE "stepsExecuted" >= 50 AND "domainId" <> 'screeps-neural'
     `) as Array<{ cnt: number }>;
     extraValidatedWorlds = Number(worldCountRows[0]?.cnt ?? 0);
     worldRunsSummary = (await sql`
       SELECT "id", "domainId", "symbol", "stepsExecuted", "returnPct", "buyAndHoldReturnPct",
-             "drawdownPct", "neuralTrainSteps", "policyEvolutionVerdict", "createdAt"
+             "drawdownPct", "neuralTrainSteps", "neuralParameterCount", "policyEvolutionVerdict",
+             "avgReward", "winRate", "createdAt"
       FROM "OrionWorldRun"
       ORDER BY "createdAt" DESC
       LIMIT 10
     `) as Array<Record<string, unknown>>;
+    const latestNeural = worldRunsSummary.find((r) => String(r.domainId) === "screeps-neural");
+    if (latestNeural) {
+      neuralBenchmark = {
+        runId: latestNeural.id,
+        samplesEvaluated: Number(latestNeural.stepsExecuted ?? 0),
+        neuralTrainSteps: Number(latestNeural.neuralTrainSteps ?? 0),
+        parameterCount: Number(latestNeural.neuralParameterCount ?? 0),
+        agreementHighRewardPct: Math.round(Number(latestNeural.winRate ?? 0) * 1000) / 10,
+        neuralAvgReward: Number(latestNeural.avgReward ?? 0),
+        l1AvgReward: Number(latestNeural.buyAndHoldReturnPct ?? 0),
+        verdict: String(latestNeural.policyEvolutionVerdict ?? "TRAINED"),
+        trainedAt: latestNeural.createdAt,
+      };
+    }
   } catch {
-    // Tabela OrionWorldRun ainda não criada até o primeiro episódio multi-mundo
+    // Tabela OrionWorldRun ainda não criada até o primeiro episódio
   }
   const distinctEnvironments = 1 + extraValidatedWorlds;
 
@@ -1495,6 +1568,7 @@ export async function buildOverviewCloud(
     hostileAlert,
     latestSnapshot,
     rclProgress,
+    gclProgress,
     snapshots,
     syncSessions,
     events,
@@ -1553,6 +1627,7 @@ export async function buildOverviewCloud(
       activeDomainsCount: distinctEnvironments,
       runs: worldRunsSummary,
     },
+    neuralBenchmark,
     telegramConfigured: getTelegramCfg(env) !== null,
     daemon: {
       enabled: screepsLinkEnabled,
@@ -2316,5 +2391,153 @@ export async function runPaperTradingWorldCloud(
     policyEvolutionVerdict: episode.policyEvolutionVerdict,
     policyEvolutionReason: episode.policyEvolutionReason,
     avgReward: episode.avgReward,
+  };
+}
+
+
+const SCREEPS_NEURAL_ACTIONS = [
+  "BALANCED_FLOW",
+  "BOOST_UPGRADE",
+  "STABILIZE_ECONOMY",
+  "ACCELERATE_BUILD",
+];
+
+function parseDecisionFeatures(
+  contextKey: string,
+  contextObj: Record<string, unknown> | null,
+): Record<string, number> {
+  const ctx = contextObj ?? {};
+  const rclMatch = contextKey.match(/RCL(\d+)/i);
+  const rcl = Number(ctx.rcl ?? (rclMatch ? Number(rclMatch[1]) : 4));
+  const energyRatio = Number(
+    ctx.energyRatio ??
+      (contextKey.includes("HIGH_ENERGY")
+        ? 0.9
+        : contextKey.includes("LOW_ENERGY")
+          ? 0.25
+          : 0.6),
+  );
+  const creepCount = Number(ctx.creepCount ?? 8);
+  const isBuilding = contextKey.includes("BUILDING") ? 1 : 0;
+  const isLowEnergy = contextKey.includes("LOW_ENERGY") ? 1 : 0;
+  return { rcl, energyRatio, creepCount, isBuilding, isLowEnergy };
+}
+
+/**
+ * Item 5 (v2.1.0): Treina a OrionNeuralPolicy (@aksurim/orion-core) diretamente
+ * sobre as experiências reais avaliadas no Neon (75% treino / 25% validação out-of-sample)
+ * e compara contra a tabela L1 em custo $0.
+ */
+export async function trainNeuralPolicyOnRealDataCloud(sql: SqlClient) {
+  await ensureWorldRunTable(sql);
+
+  const rows = (await sql`
+    SELECT e."reward"::float AS "reward", d."contextKey", d."context", d."actionKey", d."tick"
+    FROM "Experience" e
+    JOIN "Decision" d ON d."id" = e."decisionId"
+    JOIN "Colony" c ON c."id" = d."colonyId"
+    WHERE c."environment" = 'MMO' AND e."status" = 'EVALUATED'
+    ORDER BY d."tick" DESC
+    LIMIT 600
+  `) as Array<{
+    reward: number;
+    contextKey: string;
+    context: Record<string, unknown> | null;
+    actionKey: string;
+    tick: number;
+  }>;
+
+  if (rows.length < 40) {
+    throw new Error("Amostra insuficiente no Neon (mínimo 40 decisões avaliadas).");
+  }
+
+  const ordered = [...rows].reverse();
+  const splitIdx = Math.floor(ordered.length * 0.75);
+  const trainSet = ordered.slice(0, splitIdx);
+  const valSet = ordered.slice(splitIdx);
+
+  const net = new OrionNeuralPolicy({
+    featureKeys: ["rcl", "energyRatio", "creepCount", "isBuilding", "isLowEnergy"],
+    actions: SCREEPS_NEURAL_ACTIONS,
+    hiddenSize: 12,
+    learningRate: 0.04,
+    seed: 20261230,
+  });
+
+  // 3 épocas sobre o conjunto de treino (REINFORCE com baseline Welford)
+  for (let epoch = 0; epoch < 3; epoch += 1) {
+    for (const r of trainSet) {
+      const feats = parseDecisionFeatures(r.contextKey, r.context);
+      net.trainStep(feats, r.actionKey, Number(r.reward));
+    }
+  }
+
+  // Avaliação Out-of-Sample nos 25% mais recentes
+  let l1RewardSum = 0;
+  let matchedRewardSum = 0;
+  let matchedCount = 0;
+  let highRewardTotal = 0;
+  let highRewardAgreed = 0;
+
+  for (const r of valSet) {
+    const rew = Number(r.reward);
+    l1RewardSum += rew;
+    const feats = parseDecisionFeatures(r.contextKey, r.context);
+    const pred = net.predict(feats);
+    if (pred.action === r.actionKey) {
+      matchedCount += 1;
+      matchedRewardSum += rew;
+    }
+    if (rew >= 0.65) {
+      highRewardTotal += 1;
+      if (pred.action === r.actionKey) {
+        highRewardAgreed += 1;
+      }
+    }
+  }
+
+  const l1AvgReward = Math.round((l1RewardSum / Math.max(1, valSet.length)) * 1000) / 1000;
+  const neuralAvgReward =
+    matchedCount > 0
+      ? Math.round((matchedRewardSum / matchedCount) * 1000) / 1000
+      : l1AvgReward;
+  const agreementRatio =
+    highRewardTotal > 0 ? highRewardAgreed / highRewardTotal : 0;
+  const verdict =
+    neuralAvgReward >= l1AvgReward + 0.01
+      ? "NEURAL_OUTPERFORMS_L1"
+      : neuralAvgReward >= l1AvgReward - 0.02
+        ? "PARITY_WITH_L1"
+        : "TRAINING_NEEDED";
+
+  const runId = genId("nrun");
+  await sql`
+    INSERT INTO "OrionWorldRun" (
+      "id", "domainId", "symbol", "dataSource", "stepsExecuted",
+      "initialCashUsd", "finalEquityUsd", "returnPct", "buyAndHoldReturnPct",
+      "drawdownPct", "tradeCount", "winRate", "neuralTrainSteps",
+      "neuralParameterCount", "distilledRulesTriggered",
+      "policyEvolutionVerdict", "avgReward", "neuralWeightsJson", "createdAt"
+    )
+    VALUES (
+      ${runId}, 'screeps-neural', 'SCREEPS_MMO_ALL', 'NEON_REAL_EXPERIENCES', ${ordered.length},
+      0, 0, ${neuralAvgReward - l1AvgReward}, ${l1AvgReward},
+      0, ${valSet.length}, ${agreementRatio}, ${net.getTrainSteps()},
+      ${net.getParameterCount()}, 0, ${verdict}, ${neuralAvgReward},
+      ${JSON.stringify(net.exportWeights())}::jsonb, NOW()
+    )
+  `;
+
+  return {
+    runId,
+    samplesEvaluated: ordered.length,
+    trainSamples: trainSet.length,
+    valSamples: valSet.length,
+    neuralTrainSteps: net.getTrainSteps(),
+    parameterCount: net.getParameterCount(),
+    agreementHighRewardPct: Math.round(agreementRatio * 1000) / 10,
+    neuralAvgReward,
+    l1AvgReward,
+    verdict,
   };
 }
